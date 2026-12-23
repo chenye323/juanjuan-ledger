@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#f472b6">
-<meta name="jj-build" content="2026.12.24-i">
+<meta name="jj-build" content="2026.12.24-j">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>卷卷的账本</title>
 <style>
@@ -458,7 +458,10 @@
 <div class="phone">
   <header class="topbar">
     <div class="brand" id="topBrand"><span class="e">🦆</span> 卷卷的账本</div>
-    <div class="pill" id="btnTheme">🎨 主题</div>
+    <div style="display:flex;align-items:center;gap:7px">
+      <div class="pill" id="btnSearch">🔍 搜索</div>
+      <div class="pill" id="btnTheme">🎨 主题</div>
+    </div>
   </header>
 
   <div class="content">
@@ -500,7 +503,7 @@
     <!-- ================= 明细 ================= -->
     <section class="pane" id="pane-list">
       <div class="glass" style="padding:14px">
-        <input class="form-input" id="qSearch" placeholder="🔍 搜备注 / 分类 / 标签">
+        <input class="form-input" id="qSearch" placeholder="🔍 搜备注 / 分类 / 金额 / 标签">
         <div class="chips" id="typeFilter">
           <div class="chip on" data-f="all">全部</div>
           <div class="chip" data-f="expense">支出</div>
@@ -903,6 +906,16 @@
   </div>
 </div>
 
+<!-- 搜索账单（全局：价格 / 备注 / 分类名） -->
+<div class="mask" id="searchMask" style="z-index:70">
+  <div class="sheet" style="max-height:88dvh;display:flex;flex-direction:column">
+    <div class="sheet-h"><span>🔍 搜索账单</span><span class="x" id="searchClose">✕</span></div>
+    <input class="form-input" id="billSearch" placeholder="搜价格 / 备注 / 分类名，如 25.5、奶茶、餐饮" autocomplete="off">
+    <div class="muted" id="searchStat" style="margin:9px 0 2px;font-size:11.5px;line-height:1.6"></div>
+    <div id="searchList" style="overflow-y:auto;flex:1;min-height:0;-webkit-overflow-scrolling:touch"></div>
+  </div>
+</div>
+
 <!-- 手机文件浏览器（App 专属，需所有文件访问权限） -->
 <div class="mask" id="fsMask">
   <div class="sheet" style="max-height:86vh;display:flex;flex-direction:column">
@@ -1022,7 +1035,7 @@
     <div id="catList"></div>
     <div style="height:12px"></div>
     <button class="btn sm" id="btnNewCat">＋ 新建一级分类</button>
-    <p class="muted" style="margin-top:10px">点任意分类可以改名、换图标；右上 ✕ 删除。已有账单不会被删掉。</p>
+    <p class="muted" style="margin-top:10px">点任意分类可以改名、换图标、合并到别的分类（已有账单会跟着一起改）；右上 ✕ 只删分类，账单会保留原来的分类名。改名/合并后相关账单同步更新。</p>
   </div>
 </div>
 
@@ -1044,7 +1057,18 @@
     <div style="height:16px"></div>
     <button class="btn sm" id="ceSave">保存</button>
     <div style="height:8px"></div>
+    <button class="btn ghost sm" id="ceMerge" style="color:var(--primary-dark)">🔀 合并到其他分类…</button>
+    <div style="height:8px"></div>
     <button class="btn ghost sm" id="ceDel" style="color:var(--expense)">删除这个分类</button>
+  </div>
+</div>
+
+<!-- 合并分类：选一个目标分类 -->
+<div class="mask" id="catMergeMask">
+  <div class="sheet">
+    <div class="sheet-h"><span id="cmTitle">合并分类</span><span class="x" id="cmClose">✕</span></div>
+    <p class="muted" id="cmHint" style="margin:0 0 8px;line-height:1.65"></p>
+    <div id="cmList"></div>
   </div>
 </div>
 
@@ -1432,6 +1456,12 @@ function subEmoji(cat,sub,type){
   const s=subsOf(cat,type).find(x=>x.k===sub);
   return s&&s.e?s.e:'';
 }
+/* 一条账显示什么图标：优先二级分类的图标，二级没图标/找不到再用一级分类的 */
+function recEmoji(r){
+  if(!r) return '✨';
+  const tp=r.type==='income'?'income':'expense';
+  return subEmoji(r.cat1,r.cat2,tp) || catEmoji(r.cat1,r.type);
+}
 
 /* ================= 导航 ================= */
 function go(pane){
@@ -1619,7 +1649,7 @@ function rowHtml(r){
       </div>
     </div>`;
   }
-  const emoji=catEmoji(r.cat1,r.type);
+  const emoji=recEmoji(r);
   const ico = r.img?`<img src="${r.img}" alt="">`:av(emoji,'✨');
   const acc = state.accounts.find(a=>a.id===r.acc);
   const payList = (Array.isArray(r.pays)&&r.pays.length>1)?r.pays:null;
@@ -2450,8 +2480,7 @@ function renderList(){
   let list=listRecs();
   if(state.filterType!=='all') list=list.filter(r=>r.type===state.filterType);
   if(state.query){
-    const q=state.query.toLowerCase();
-    list=list.filter(r=>[r.note,r.cat1,r.cat2,(r.tags||[]).join(' '),(r.pays||[]).map(p=>{const a=state.accounts.find(x=>x.id===p.acc);return a?a.name:'';}).join(' ')].join(' ').toLowerCase().includes(q));
+    list=list.filter(r=>recMatchesQuery(r,state.query));
   }
   const all=listRecs();
   const exp=sumOf(all,'expense'), inc=sumOf(all,'income');
@@ -2511,6 +2540,60 @@ function renderList(){
 
   body.innerHTML=dayGroupsHtml(sorted);
 }
+
+/* ================= 搜索账单（全局：价格 / 备注 / 分类名） ================= */
+function recSearchBlob(r){
+  const accName=id=>{const a=state.accounts.find(x=>x.id===id);return a?a.name:'';};
+  const amt=+r.amount||0;
+  const tyMap={expense:'支出',income:'收入',transfer:'转账',adjust:'余额调整'};
+  return [
+    r.note, r.cat1, r.cat2, (r.tags||[]).join(' '),
+    accName(r.acc), (r.pays||[]).map(p=>accName(p.acc)).join(' '),
+    accName(r.peer), accName(r.from), accName(r.to),
+    String(amt), amt.toFixed(2), fmt(amt), fmt(amt).replace('¥',''), fmt(Math.abs(amt)).replace('¥',''),
+    (+r.fee?String(r.fee):''), tyMap[r.type]||''
+  ].join(' ').toLowerCase();
+}
+function recMatchesQuery(r,q){
+  const toks=String(q||'').toLowerCase().trim().split(/\s+/).filter(Boolean);
+  if(!toks.length) return true;
+  const blob=recSearchBlob(r);
+  return toks.every(tk=>{
+    const clean=tk.replace(/[¥￥,，]/g,'');
+    if(blob.indexOf(tk)>=0) return true;
+    return !!clean && blob.indexOf(clean)>=0;
+  });
+}
+function openSearch(){
+  $('#searchMask').classList.add('on');
+  renderSearchResults();
+  setTimeout(()=>{ try{$('#billSearch').focus();}catch(e){} },220);
+}
+function closeSearch(){ $('#searchMask').classList.remove('on'); }
+function renderSearchResults(){
+  const q=($('#billSearch').value||'').trim();
+  const st=$('#searchStat'), box=$('#searchList');
+  if(!q){
+    st.textContent='输个关键词就能搜：价格（如 25 / 25.5）、备注、分类名；多个词用空格隔开';
+    box.innerHTML='';
+    return;
+  }
+  const list=state.records.filter(r=>recMatchesQuery(r,q)).sort((a,b)=>(b.date||'').localeCompare(a.date||'')||b.id-a.id);
+  const exp=sumOf(list,'expense'), inc=sumOf(list,'income');
+  st.textContent=`找到 ${list.length} 笔`+(list.length?` · 支出 ${fmt(exp)} · 收入 ${fmt(inc)}`:'');
+  if(!list.length){ box.innerHTML='<div class="empty">没搜到相关账单<br>换个词试试（价格 / 备注 / 分类名都行）</div>'; return; }
+  const groups={};
+  list.forEach(r=>{(groups[r.date]=groups[r.date]||[]).push(r);});
+  box.innerHTML=Object.entries(groups).map(([date,its])=>{
+    const lbl=date===todayStr()?`今天 ${date.slice(5)}`:date;
+    const wd=WD[new Date(date+'T00:00:00').getDay()];
+    return `<div class="tl-day"><span>${lbl} 周${wd}</span><span>${its.length} 笔</span></div>`+its.map(r=>rowHtml(r)).join('');
+  }).join('');
+}
+$('#btnSearch').onclick=openSearch;
+$('#searchClose').onclick=closeSearch;
+$('#searchMask').onclick=e=>{ if(e.target.id==='searchMask') closeSearch(); };
+$('#billSearch').oninput=renderSearchResults;
 
 /* 维度 / 下拉切换 */
 $$('#dimSeg span').forEach(s=>s.onclick=()=>{
@@ -2756,7 +2839,7 @@ function renderHeatmap(){
     if(!list.length){$('#hmDetail').textContent=ds.slice(5).replace('-','月')+'日 这天没有记录';return;}
     const exp=list.filter(r=>r.type==='expense').reduce((s,r)=>s+r.amount,0);
     $('#hmDetail').innerHTML=`<b>${ds.slice(5).replace('-','月')}日</b> 花了 ${fmt(exp)}：`+
-      list.map(r=>`${icoLabel(catEmoji(r.cat1,r.type),'✨')} ${esc(r.note||r.cat2||r.cat1)} ${r.type==='expense'?'-':'+'}${fmt(r.amount)}`).join('　');
+      list.map(r=>`${icoLabel(recEmoji(r),'✨')} ${esc(r.note||r.cat2||r.cat1)} ${r.type==='expense'?'-':'+'}${fmt(r.amount)}`).join('　');
   });
   $('#hmTitle').textContent=monthLabel(ym);
 }
@@ -3007,7 +3090,7 @@ function accRowHtml(r){
     accTxt='组合付 ' + payList.map(p=>{const aa=state.accounts.find(x=>x.id===p.acc);return aa?aa.name:'已删账户';}).join('+') + ' · 本账户 '+fmt(share);
   }else if(a){ accTxt=a.name; }
   const rb=r.reimb?`<span style="color:var(--approved);font-weight:800">可报销</span>`:'';
-  const emoji=catEmoji(r.cat1,r.type);
+  const emoji=recEmoji(r);
   const ico = r.img?`<img src="${r.img}" alt="">`:av(emoji,'✨');
   return `<div class="tl-item" data-id="${r.id}" onclick="editRec(${r.id})">
     <div class="tl-ico">${ico}</div>
@@ -3101,6 +3184,7 @@ function afterRecordsChanged(){
   if($('#pane-me').classList.contains('on')) renderMe();
   if($('#pane-acc').classList.contains('on')) renderAcc();
   if($('#pane-acc-detail').classList.contains('on')) renderAccDetail();
+  if($('#searchMask').classList.contains('on')) renderSearchResults();
 }
 let adjEditId=null;
 function openAdjEdit(id){
@@ -3285,7 +3369,7 @@ function renderRecur(){
     const acc=state.accounts.find(a=>a.id===r.acc);
     const nm=r.note||r.cat1||'周期账';
     return `<div class="list-row">
-      <div class="tl-ico">${av(catEmoji(r.cat1,r.type),'✨')}</div>
+      <div class="tl-ico">${av(recEmoji(r),'✨')}</div>
       <div class="lmain"><div class="lt">${esc(nm)} <span style="color:${r.type==='income'?'var(--income)':'var(--expense)'}">${r.type==='income'?'+':'-'}${fmt(r.amount)}</span></div>
         <div class="ls">${recurText(r)}${acc?' · '+esc(acc.name):''}${r.lastRun?' · 上次 '+r.lastRun.slice(5):''}</div></div>
       <div class="switch ${r.on?'on':''}" data-tg="${r.id}"></div>
@@ -3520,6 +3604,7 @@ function openCatEdit(i){
     : {idx:-1, k:'', e:'✨', subs:[{k:'',e:'✨'}], newE:'✨'};
   $('#ceTitle').textContent = src?'编辑分类':'新建分类';
   $('#ceDel').style.display = src?'':'none';
+  $('#ceMerge').style.display = src?'':'none';
   $('#ceName').value = catEdit.k;
   $('#ceIcon').innerHTML = av(catEdit.e,'✨');
   $('#ceNewSub').value='';
@@ -3589,6 +3674,7 @@ $('#ceSave').onclick=()=>{
     const oldK=target.k;
     target.k=nm; target.e=catEdit.e||'✨'; target.subs=subs;
     if(oldK!==nm||Object.keys(map).length){
+      /* 历史账单跟着一起改：一级改名 / 二级改名都同步 */
       state.records.forEach(r=>{
         if(r.type!==catTp) return;
         if(r.cat1===oldK){
@@ -3596,14 +3682,94 @@ $('#ceSave').onclick=()=>{
           if(map[r.cat2]) r.cat2=map[r.cat2];
         }
       });
+      /* 周期记账规则也一起改，不然下次自动记账会记到旧分类名下 */
+      state.recurring.forEach(rc=>{
+        const rtp=(rc.type==='income'?'income':'expense');
+        if(rtp!==catTp) return;
+        if(rc.cat1===oldK){
+          if(oldK!==nm) rc.cat1=nm;
+          if(map[rc.cat2]) rc.cat2=map[rc.cat2];
+        }
+      });
+      /* 分类预算挂在分类名下，改名也跟着搬 */
+      if(oldK!==nm && state.catBudgets && (oldK in state.catBudgets)){
+        if(!(nm in state.catBudgets)) state.catBudgets[nm]=state.catBudgets[oldK];
+        delete state.catBudgets[oldK];
+      }
+      store.set('records',state.records);
+      store.set('recurring',state.recurring);
+      store.set('catBudgets',state.catBudgets||{});
     }
     if(state.recCat===oldK&&oldK!==nm) state.recCat=nm;
-    toast('已保存 ✓');
+    toast(oldK!==nm||Object.keys(map).length?'已保存，相关账单已同步 ✓':'已保存 ✓');
   }
   store.set('cats',state.cats);
   $('#catEditMask').classList.remove('on');
   renderCat(); refreshCatUI();
 };
+
+/* ---- 合并分类：源分类的账单、二级、周期规则、预算全部并进目标分类 ---- */
+let cmSrc=null;
+function openCatMerge(){
+  if(!catEdit||catEdit.idx<0) return;
+  const src=catList(catTp)[catEdit.idx]; if(!src) return;
+  cmSrc={tp:catTp, k:src.k};
+  $('#cmTitle').textContent=`把「${src.k}」合并到…`;
+  $('#cmHint').textContent='选一个要并进去的分类。合并后：这个分类下的账单一律归到目标分类，二级分类、周期规则、分类预算也一起并过去，原分类会被删掉（不可撤销）。';
+  const targets=catList(catTp).filter(c=>c.k!==src.k);
+  $('#cmList').innerHTML=targets.map(c=>{
+    const used=state.records.filter(r=>r.type===catTp&&r.cat1===c.k).length;
+    return `<div class="list-row" data-mt="${esc(c.k)}" style="cursor:pointer"><div class="tl-ico">${av(c.e,'✨')}</div><div class="lmain"><div class="lt">${esc(c.k)}</div><div class="ls">${used} 笔 · ${(c.subs||[]).length} 个二级</div></div><div class="arrow">›</div></div>`;
+  }).join('') || '<div class="empty">没有其他分类可以合并</div>';
+  $('#cmList').querySelectorAll('[data-mt]').forEach(el=>el.onclick=()=>doCatMerge(el.dataset.mt));
+  $('#catMergeMask').classList.add('on');
+}
+function doCatMerge(targetK){
+  if(!cmSrc) return;
+  const tp=cmSrc.tp, srcK=cmSrc.k;
+  const list=catList(tp);
+  const src=list.find(c=>c.k===srcK), tgt=list.find(c=>c.k===targetK);
+  if(!src||!tgt||srcK===targetK){ toast('分类不在了'); return; }
+  const moved=state.records.filter(r=>r.type===tp&&r.cat1===srcK).length;
+  const msg=`把「${srcK}」合并到「${targetK}」？\n`+
+    (moved?`- 这个分类下的 ${moved} 笔账单会一起归到「${targetK}」\n`:'')+
+    `- 二级分类、周期规则、分类预算一起并过去\n- 原分类「${srcK}」会被删掉（不可撤销）`;
+  if(!confirm(msg)) return;
+  /* 1) 二级合并：目标没有的同名二级才追加 */
+  if(!tgt.subs) tgt.subs=[];
+  (src.subs||[]).forEach(s=>{ if(!tgt.subs.some(x=>x.k===s.k)) tgt.subs.push({k:s.k, e:s.e||'✨'}); });
+  if(!tgt.subs.length) tgt.subs=[{k:'其他',e:'✨'}];
+  /* 2) 账单一起合并 */
+  state.records.forEach(r=>{ if(r.type===tp && r.cat1===srcK) r.cat1=targetK; });
+  /* 3) 周期记账规则 */
+  state.recurring.forEach(rc=>{
+    const rtp=(rc.type==='income'?'income':'expense');
+    if(rtp===tp && rc.cat1===srcK) rc.cat1=targetK;
+  });
+  /* 4) 分类预算：目标没设才继承源的 */
+  if(state.catBudgets && (srcK in state.catBudgets)){
+    if(!(targetK in state.catBudgets)) state.catBudgets[targetK]=state.catBudgets[srcK];
+    delete state.catBudgets[srcK];
+  }
+  /* 5) 删源分类 */
+  state.cats[tp]=list.filter(c=>c.k!==srcK);
+  /* 6) 正在选的分类修正 */
+  if(state.recType===tp && state.recCat===srcK) state.recCat=targetK;
+  const ls=subNames(state.recCat,state.recType);
+  if(!ls.includes(state.recSub)) state.recSub=ls[0]||'';
+  store.set('cats',state.cats);
+  store.set('records',state.records);
+  store.set('recurring',state.recurring);
+  store.set('catBudgets',state.catBudgets||{});
+  cmSrc=null;
+  $('#catMergeMask').classList.remove('on');
+  $('#catEditMask').classList.remove('on');
+  renderCat(); refreshCatUI();
+  toast(`已把「${srcK}」合并到「${targetK}」${moved?'，'+moved+' 笔账一起并过去了':''} ✓`);
+}
+$('#ceMerge').onclick=openCatMerge;
+$('#cmClose').onclick=()=>{ cmSrc=null; $('#catMergeMask').classList.remove('on'); };
+$('#catMergeMask').onclick=e=>{ if(e.target.id==='catMergeMask'){ cmSrc=null; $('#catMergeMask').classList.remove('on'); } };
 
 function delCat(i){
   const c=catList(catTp)[i];
@@ -3611,7 +3777,7 @@ function delCat(i){
   if(catList(catTp).length<=1){toast('至少留一个分类');return;}
   const used=state.records.filter(r=>r.type===catTp&&r.cat1===c.k).length;
   const msg=used
-    ? `删掉「${c.k}」？\n已有 ${used} 笔账会保留原来的分类名，不会丢。`
+    ? `删掉「${c.k}」？\n已有 ${used} 笔账会保留原来记下的分类名，不会丢；\n想让这些账跟着归到别的分类，先取消再用「合并到其他分类」。`
     : `删掉「${c.k}」？`;
   if(!confirm(msg)) return;
   state.cats[catTp].splice(i,1);
@@ -3629,6 +3795,9 @@ function refreshCatUI(){
   if($('#pane-list').classList.contains('on')) renderList();
   if($('#pane-stat').classList.contains('on')) renderStat();
   if($('#addMask').classList.contains('on')){renderCatChips();renderSubChips();}
+  if($('#pane-acc').classList.contains('on')) renderAcc();
+  if($('#pane-acc-detail').classList.contains('on')) renderAccDetail();
+  if($('#searchMask').classList.contains('on')) renderSearchResults();
 }
 
 /* ---- 头像 / 图标库（emoji + 手机相册） ---- */
