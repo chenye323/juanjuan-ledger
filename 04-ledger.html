@@ -1734,6 +1734,8 @@ function saveKp(){
   state.recAcc=kp.acc;
   $('#kpMask').classList.remove('on');
   renderHome(); if($('#pane-list').classList.contains('on')) renderList();
+  if($('#pane-acc').classList.contains('on')) renderAcc();
+  if($('#pane-acc-detail').classList.contains('on')) renderAccDetail();
   afterRecord(rec);
 }
 $('#kpClose').onclick=()=>$('#kpMask').classList.remove('on');
@@ -2349,7 +2351,7 @@ $('#btnSaveRec').onclick=()=>{
   $('#addMask').classList.remove('on');
   state.editId=null;
   comboOn=false; state.recPays=null;
-  renderHome(); renderList();
+  afterRecordsChanged();
   if(isNew) afterRecord(rec); else toast('已更新 ✓');
 };
 $('#btnDelRec').onclick=()=>{
@@ -2360,7 +2362,7 @@ $('#btnDelRec').onclick=()=>{
   state.editId=null;
   $('#addMask').classList.remove('on');
   toast('已删除');
-  renderHome(); renderList();
+  afterRecordsChanged();
 };
 
 /* 表单图片 */
@@ -3361,6 +3363,8 @@ $('#btnAddRecur').onclick=()=>{
   $('#rcNote').value=''; $('#rcAmt').value='';
   toast(added?`规则已添加，并已补记 ${added} 笔`:'规则已添加，到期自动记账');
   renderHome(); renderList(); renderStat(); renderMe();
+  if($('#pane-acc').classList.contains('on')) renderAcc();
+  if($('#pane-acc-detail').classList.contains('on')) renderAccDetail();
 };
 
 /* ================= 待付 / 待收 ================= */
@@ -4067,6 +4071,8 @@ $('#importFile').onchange=e=>{
       runRecurring();
       paintPersonas(); paintMeAvatar();
       renderHome(); renderList(); renderStat(); renderMe(); renderApprHist();
+      if($('#pane-acc').classList.contains('on')) renderAcc();
+      if($('#pane-acc-detail').classList.contains('on')) renderAccDetail();
       toast('导入成功 ✓');
     }catch(err){toast('导入失败，文件格式不对');}
   };
