@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#f472b6">
-<meta name="jj-build" content="2026.12.24-c">
+<meta name="jj-build" content="2026.12.24-d">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>卷卷的账本</title>
 <style>
@@ -713,6 +713,10 @@
         <div style="height:14px"></div>
         <button class="btn" id="btnApprove">📮 呈递审批申请</button>
       </div>
+      <div class="glass" id="apprHistCard" style="margin-top:14px">
+        <div class="sec-title"><div class="l">📜 审批记录 <span class="muted" id="apprHistN" style="font-size:11.5px;font-weight:700"></span></div><span class="more" id="apprHistClear">清空</span></div>
+        <div id="apprHistList"></div>
+      </div>
     </section>
 
   </div>
@@ -1205,6 +1209,7 @@ const CATS0 = normCats(store.get('cats',null));
 let state = {
   records: migrate(store.get('records',[])),
   favs: store.get('favs',[]),
+  approvals: store.get('approvals',[]),
   accounts: store.get('accounts',[
     {id:'a1',name:'现金',init:0,icon:'💵'},
     {id:'a2',name:'微信',init:0,icon:'💚'},
@@ -1324,6 +1329,7 @@ function go(pane){
     const ym=monthOf(new Date());
     const bud=budgetOf(ym), used=sumOf(recsOfMonth(ym),'expense');
     if(bud && !$('#fBudget').value) $('#fBudget').value=Math.max(0,Math.round(bud-used));
+    renderApprHist();
   }
   window.scrollTo({top:0,behavior:'smooth'});
 }
@@ -3404,7 +3410,7 @@ function renderFav(){
   });
 }
 function openFavDetail(id){
-  const f=state.favs.find(x=>String(x.id)===String(id)); if(!f) return;
+  const f=state.favs.find(x=>String(x.id)===String(id))||state.approvals.find(x=>String(x.id)===String(id)); if(!f) return;
   const isA=f.type==='approval';
   const cls=isA?(f.status==='APPROVED'?'approved':'rejected'):'approved';
   const head=isA?(f.status==='APPROVED'?'✨ 审批通过':'🚫 予以驳回'):'💭 TA 的心情状态';
@@ -3516,6 +3522,7 @@ function renderApproval(o,item,price,img){
   const cls=ok?'approved':'rejected';
   const jp=judgePersona();
   window._pendingFav={id:Date.now(),type:'approval',item,price,img:img||'',charName:jp.name,charAv:jp.avatar||'',status:o.status,reason:o.reason,quote:o.quote,stamp:o.stamp,time:Date.now()};
+  saveApprRecord({id:'ap_'+Date.now()+'_'+Math.random().toString(36).slice(2,6),type:'approval',item,price,img:img||'',charName:jp.name,charAv:jp.avatar||'',status:o.status,reason:o.reason,quote:o.quote,stamp:o.stamp,time:Date.now(),offline:o._offline?1:0});
   const imgHtml=img?`<img class="item-img" src="${img}" alt="">`:'';
   $('#approvalResult').innerHTML=`
   <div class="acard">
@@ -3538,6 +3545,60 @@ function approveToRecord(){
   openAdd({type:'expense',cat1:'购物',amount:p.price,note:p.item+(p.ok?'':'（驳回后仍买了）')});
 }
 
+/* —— 审批记录：自动保存 / 列表 / 单条删除 / 清空 —— */
+const APPR_MAX=80, APPR_IMG_BUDGET=1500000;
+function saveApprRecord(rec){
+  state.approvals.unshift(rec);
+  if(state.approvals.length>APPR_MAX) state.approvals.length=APPR_MAX;
+  /* 带图记录最占地方：总量超预算时，把较旧记录的图片降级移除（文字照留） */
+  let total=JSON.stringify(state.approvals).length;
+  for(let i=state.approvals.length-1;i>=0&&total>APPR_IMG_BUDGET;i--){
+    const a=state.approvals[i];
+    if(a.img){ total-=a.img.length; a.img=''; }
+  }
+  store.set('approvals',state.approvals);
+  renderApprHist();
+}
+function renderApprHist(){
+  const list=$('#apprHistList'); if(!list) return;
+  const n=$('#apprHistN'); if(n) n.textContent=state.approvals.length?`共 ${state.approvals.length} 条`:'';
+  const clr=$('#apprHistClear'); if(clr) clr.style.display=state.approvals.length?'':'none';
+  if(!state.approvals.length){list.innerHTML='<div class="empty">还没有审批记录～<br>呈递一次申请，结果会留在这一条条里</div>';return;}
+  list.innerHTML=state.approvals.map(f=>{
+    const ok=f.status==='APPROVED';
+    const icon=f.img?`<img src="${f.img}" alt="">`:av(f.charAv,'⚖️');
+    return `<div class="fav-card" data-id="${esc(String(f.id))}">
+      <div class="fico">${icon}</div>
+      <div class="fmid"><div class="ft">${esc(f.item||'')} <span class="stamp-mini ${ok?'approved':'rejected'}">${ok?'通过':'驳回'}</span></div><div class="fs">${esc(f.charName||'TA')} · ${new Date(f.time).toLocaleDateString('zh-CN')} · ${fmt(f.price||0)}</div></div>
+      <span class="fx del-appr" data-id="${esc(String(f.id))}" title="删除这条记录">🗑️</span>
+    </div>`;
+  }).join('');
+  list.querySelectorAll('.fav-card').forEach(el=>el.onclick=e=>{
+    if(e.target.classList.contains('del-appr')) return;
+    openFavDetail(el.dataset.id);
+  });
+  list.querySelectorAll('.del-appr').forEach(el=>el.onclick=e=>{
+    e.stopPropagation();
+    delApprRecord(el.dataset.id);
+  });
+}
+function delApprRecord(id){
+  const f=state.approvals.find(x=>String(x.id)===String(id)); if(!f) return;
+  if(!confirm(`删除「${f.item||'这条'}」的审批记录？`)) return;
+  state.approvals=state.approvals.filter(x=>String(x.id)!==String(id));
+  store.set('approvals',state.approvals);
+  renderApprHist();
+  toast('审批记录已删除');
+}
+$('#apprHistClear').onclick=()=>{
+  if(!state.approvals.length) return;
+  if(!confirm(`清空全部 ${state.approvals.length} 条审批记录？`)) return;
+  state.approvals=[];
+  store.set('approvals',state.approvals);
+  renderApprHist();
+  toast('审批记录已清空');
+};
+
 /* ================= 设置 ================= */
 function initSettings(){
   $('#sKey').value=state.key;
@@ -3555,8 +3616,9 @@ $('#btnSaveKey').onclick=()=>{
 /* ================= 导入导出 ================= */
 $('#btnExport').onclick=()=>{
   const data={
-    version:6,
+    version:7,
     records:state.records, favs:state.favs, accounts:state.accounts,
+    approvals:state.approvals,
     budgets:state.budgets, catBudgets:state.catBudgets, recurring:state.recurring,
     dues:state.dues, goals:state.goals, cats:state.cats,
     personas:state.personas, sayPersonaId:state.sayPersonaId, judgePersonaId:state.judgePersonaId,
@@ -3591,6 +3653,7 @@ $('#importFile').onchange=e=>{
       const d=JSON.parse(r.result);
       if(d.records) state.records=migrate(d.records);
       if(d.favs) state.favs=d.favs;
+      if(Array.isArray(d.approvals)) state.approvals=d.approvals;
       if(d.accounts) state.accounts=d.accounts;
       if(d.budgets) state.budgets=d.budgets;
       if(d.dues) state.dues=d.dues;
@@ -3609,12 +3672,13 @@ $('#importFile').onchange=e=>{
         store.setRaw('saypid',state.sayPersonaId); store.setRaw('judgepid',state.judgePersonaId);
       }
       store.set('records',state.records);store.set('favs',state.favs);
+      store.set('approvals',state.approvals);
       store.set('accounts',state.accounts);store.set('budgets',state.budgets);
       store.set('catBudgets',state.catBudgets);store.set('recurring',state.recurring);
       store.set('dues',state.dues);store.set('goals',state.goals);store.set('cats',state.cats);
       runRecurring();
       paintPersonas(); paintMeAvatar();
-      renderHome(); renderList(); renderStat(); renderMe();
+      renderHome(); renderList(); renderStat(); renderMe(); renderApprHist();
       toast('导入成功 ✓');
     }catch(err){toast('导入失败，文件格式不对');}
   };
@@ -3806,6 +3870,7 @@ renderList();
 renderStat();
 renderMe();
 paintUpdateCard();
+renderApprHist();
 if(_rcAdded){
   setTimeout(()=>toast(`已自动记入 ${_rcAdded} 笔周期账单 🔁`),700);
 }else if(!state.records.length){
