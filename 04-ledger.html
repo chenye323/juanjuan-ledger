@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#f472b6">
-<meta name="jj-build" content="2026.12.24-g">
+<meta name="jj-build" content="2026.12.24-h">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>卷卷的账本</title>
 <style>
@@ -661,6 +661,7 @@
         <input type="file" id="importFile" accept="application/json" style="display:none">
         <button class="btn ghost sm" id="btnImportCsv" style="width:100%;margin-top:8px">📥 导入其他软件账单（CSV）</button>
         <input type="file" id="csvFile" accept="*/*" style="display:none">
+        <button class="btn ghost sm" id="btnImportCsvFs" style="width:100%;margin-top:6px;display:none">📁 在手机文件里找（所有文件夹）</button>
         <p class="muted" id="storeInfo" style="margin-top:10px"></p>
       </div>
 
@@ -868,6 +869,19 @@
     <div style="height:12px"></div>
     <button class="btn" id="btnSaveAdjEdit">保存修改</button>
     <div style="margin-top:10px"><button class="btn danger sm" id="btnDelAdj">🗑️ 删除这条调整</button></div>
+  </div>
+</div>
+
+<!-- 手机文件浏览器（App 专属，需所有文件访问权限） -->
+<div class="mask" id="fsMask">
+  <div class="sheet" style="max-height:86vh;display:flex;flex-direction:column">
+    <div class="sheet-h"><span>选择账单文件</span><span class="x" id="fsClose">✕</span></div>
+    <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;flex-shrink:0">
+      <button class="btn ghost sm" id="fsUp" style="display:none;width:auto;flex-shrink:0;padding:5px 12px">⬆ 上一级</button>
+      <span class="muted" id="fsPath" style="flex:1;min-width:0;font-size:11.5px;word-break:break-all;line-height:1.5"></span>
+    </div>
+    <div id="fsList" style="overflow-y:auto;flex:1;min-height:0"></div>
+    <p class="muted" style="margin-top:8px;font-size:11px;flex-shrink:0">只能选 .csv / .txt 账单文件；点文件夹进去找，比如 下载 / 微信 / 内部存储。</p>
   </div>
 </div>
 
@@ -4425,12 +4439,9 @@ function applyCsvImport(){
 $('#btnImportCsv').onclick=()=>$('#csvFile').click();
 $('#csvClose').onclick=()=>{ csvImport=null; $('#csvMask').classList.remove('on'); };
 $('#csvMask').onclick=e=>{ if(e.target.id==='csvMask'){ csvImport=null; $('#csvMask').classList.remove('on'); } };
-$('#csvFile').onchange=e=>{
-  const f=e.target.files[0]; if(!f) return;
-  const rd=new FileReader();
-  rd.onload=()=>{
+function beginCsvImportBuffer(buf){
     try{
-      const text=decodeCsvBuf(rd.result);
+      const text=decodeCsvBuf(buf);
       const rows=parseCsvText(text);
       const hi=csvFindHeader(rows);
       if(hi<0){ toast('没认出表头（要有「时间」和「金额」这类列）'); return; }
@@ -4450,10 +4461,86 @@ $('#csvFile').onchange=e=>{
     }catch(err){
       toast('这个文件读不了：'+String((err&&err.message)||err).slice(0,36));
     }
-  };
+}
+$('#csvFile').onchange=e=>{
+  const f=e.target.files[0]; if(!f) return;
+  const rd=new FileReader();
+  rd.onload=()=>beginCsvImportBuffer(rd.result);
   rd.readAsArrayBuffer(f);
   e.target.value='';
 };
+
+/* ---- App 专属：直接浏览手机里的所有文件夹（需「所有文件访问权限」） ---- */
+let fsAfterAsk=false, fsCurPath='';
+function fsStatus(){
+  try{ return JSON.parse((window.AndroidFs&&window.AndroidFs.status())||'{}'); }catch(e){ return {}; }
+}
+function openFsPicker(path){
+  if(!window.AndroidFs){ toast('这个功能只有在 App 里才有'); return; }
+  const st=fsStatus();
+  if(st.ok!==1){
+    fsAfterAsk=true;
+    toast('要给「卷卷的账本」打开「所有文件访问权限」，才能看你文件管理里的文件');
+    try{ window.AndroidFs.ask(); }catch(e){ toast('打不开系统设置'); }
+    return;
+  }
+  $('#fsMask').classList.add('on');
+  fsLoadDir(path||'');
+}
+window.__fsResume=function(){
+  if(!fsAfterAsk) return;
+  if(fsStatus().ok===1){ fsAfterAsk=false; openFsPicker(''); }
+};
+function fsSize(n){
+  if(n>=1048576) return (n/1048576).toFixed(1)+' MB';
+  if(n>=10240) return Math.round(n/1024)+' KB';
+  return n+' B';
+}
+function fsLoadDir(path){
+  let r={};
+  try{ r=JSON.parse(window.AndroidFs.list(path||'')||'{}'); }catch(e){ r={err:'读不了这个文件夹'}; }
+  if(r.err){
+    toast(r.err==='noauth'?'还没给「所有文件访问权限」':'读不了：'+r.err);
+    return;
+  }
+  fsCurPath=r.path||'';
+  $('#fsPath').textContent=fsCurPath.replace('/storage/emulated/0','内部存储');
+  const up=$('#fsUp'); up.style.display=r.parent?'':'none';
+  up.onclick=()=>{ if(r.parent) fsLoadDir(r.parent); };
+  const items=r.items||[];
+  if(!items.length){ $('#fsList').innerHTML='<div class="empty">这个文件夹是空的</div>'; return; }
+  const okRe=/\.(csv|txt|tsv)$/i;
+  $('#fsList').innerHTML=items.map(it=>{
+    const isDir=it.d===1, ok=!isDir&&okRe.test(it.n);
+    return `<div class="list-row" data-fs="${isDir?'d':'f'}" data-p="${esc(it.p)}" style="${isDir||ok?'':'opacity:.45'}">
+      <div class="tl-ico">${isDir?'📁':(ok?'📄':'📎')}</div>
+      <div class="lmain"><div class="lt">${esc(it.n)}</div><div class="ls">${isDir?'文件夹':fsSize(+it.s||0)}</div></div>
+      ${isDir?'<div class="arrow">›</div>':(ok?'<span class="mini-x" style="color:var(--primary-dark);font-weight:800">选它</span>':'')}
+    </div>`;
+  }).join('');
+  $('#fsList').querySelectorAll('[data-p]').forEach(el=>el.onclick=()=>{
+    const p=el.dataset.p;
+    if(el.dataset.fs==='d'){ fsLoadDir(p); return; }
+    if(!okRe.test(p)){ toast('只能选 .csv / .txt 账单文件'); return; }
+    fsReadAndImport(p);
+  });
+}
+function fsReadAndImport(path){
+  let r={};
+  try{ r=JSON.parse(window.AndroidFs.read(path)||'{}'); }catch(e){ r={err:'读不了这个文件'}; }
+  if(r.err){ toast(r.err==='noauth'?'还没给「所有文件访问权限」':'读不了：'+r.err); return; }
+  try{
+    const bin=atob(r.b64||'');
+    const u8=new Uint8Array(bin.length);
+    for(let i=0;i<bin.length;i++) u8[i]=bin.charCodeAt(i);
+    $('#fsMask').classList.remove('on');
+    beginCsvImportBuffer(u8.buffer);
+  }catch(e){ toast('文件解码失败'); }
+}
+$('#btnImportCsvFs').onclick=()=>openFsPicker('');
+if(window.AndroidFs){ $('#btnImportCsvFs').style.display=''; }
+$('#fsClose').onclick=()=>$('#fsMask').classList.remove('on');
+$('#fsMask').onclick=e=>{ if(e.target.id==='fsMask') $('#fsMask').classList.remove('on'); };
 
 /* ================= 自动更新（只在 App 里可用） ================= */
 const APP_BUILD = (function(){
