@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#f472b6">
-<meta name="jj-build" content="2026.12.24-h">
+<meta name="jj-build" content="2026.12.24-i">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>卷卷的账本</title>
 <style>
@@ -328,6 +328,8 @@
   .mini-x{cursor:pointer;color:var(--ink-muted);font-size:13px;padding:4px 6px;}
   .acc-upd{display:inline-block;margin-top:3px;padding:2px 9px;border-radius:20px;font-size:11px;font-weight:700;color:var(--primary-dark);background:var(--primary-light);border:1px solid rgba(var(--primary-rgb),.25);cursor:pointer;}
   .acc-upd:active{transform:scale(.94);}
+  .acc-row:active{background:rgba(var(--primary-rgb),.06);}
+  .acc-detail-ico{width:54px;height:54px;font-size:26px;border-radius:16px;background:var(--input-bg);display:flex;align-items:center;justify-content:center;}
   .csv-ck{display:flex;gap:8px;align-items:flex-start;font-size:12.5px;line-height:1.6;margin:8px 0;cursor:pointer;}
   .csv-ck input{margin-top:3px;width:16px;height:16px;flex:none;}
   .csv-map-row{display:flex;align-items:center;gap:8px;margin:6px 0;font-size:12px;}
@@ -739,7 +741,7 @@
         <div class="sec-title"><div class="l">💳 账户与余额</div></div>
         <div id="accList"></div>
         <button class="btn ghost sm" id="btnOpenTransfer" style="width:100%;margin-top:10px">↔️ 账户间转账</button>
-        <p class="muted" style="margin-top:8px;font-size:11.5px">点账户头像可从相册选照片或换 emoji；点「更新余额」填这个账户此刻实际有多少钱，App 自动补一笔余额调整（不计入收支），陈年旧账没记全也能把余额对齐。</p>
+        <p class="muted" style="margin-top:8px;font-size:11.5px">点账户这一行看它的流水明细（从这个账户走的账都在里面）；点头像可从相册选照片或换 emoji；点「更新余额」填这个账户此刻实际有多少钱，App 自动补一笔余额调整（不计入收支），陈年旧账没记全也能把余额对齐。</p>
       </div>
       <div class="glass" style="padding:14px">
         <div class="sec-title"><div class="l">➕ 添加账户</div></div>
@@ -751,6 +753,35 @@
           <div class="sub-ico" id="accNewIco" onclick="pickAccNewIcon()" title="换头像">💳</div>
           <button class="btn ghost sm" id="btnAddAcc">➕ 添加账户</button>
         </div>
+      </div>
+    </section>
+
+    <!-- ================= 账户流水（点某个账户进来，看从这个账户走的账） ================= -->
+    <section class="pane" id="pane-acc-detail">
+      <div class="entry-row" style="padding:0 2px 12px" onclick="go('acc')"><span class="arrow" style="font-size:18px">‹</span><span style="font-size:13px;font-weight:700;color:var(--ink-sub)">返回账户</span></div>
+
+      <div class="glass" style="padding:14px 16px">
+        <div style="display:flex;align-items:center;gap:12px">
+          <div class="tl-ico acc-detail-ico" id="accDetailIco" style="font-size:26px">💳</div>
+          <div style="flex:1;min-width:0">
+            <div style="font-size:15px;font-weight:800" id="accDetailName">账户</div>
+            <div style="font-size:12px;color:var(--ink-muted);margin-top:2px" id="accDetailInit">初始 0.00</div>
+          </div>
+          <div style="text-align:right">
+            <div style="font-size:11px;color:var(--ink-muted)">当前余额</div>
+            <div style="font-weight:900;font-size:20px" id="accDetailBal">¥0</div>
+          </div>
+        </div>
+        <div style="display:flex;justify-content:space-between;margin-top:12px;padding-top:10px;border-top:1px solid var(--line)">
+          <div style="text-align:center;flex:1"><div class="lbl" style="font-size:11px;color:var(--ink-muted)">支出</div><div class="val exp" style="font-weight:900" id="accDetailExp">¥0</div></div>
+          <div style="text-align:center;flex:1"><div class="lbl" style="font-size:11px;color:var(--ink-muted)">收入</div><div class="val inc" style="font-weight:900" id="accDetailInc">¥0</div></div>
+          <div style="text-align:center;flex:1"><div class="lbl" style="font-size:11px;color:var(--ink-muted)">笔数</div><div style="font-weight:900" id="accDetailCnt">0</div></div>
+        </div>
+      </div>
+
+      <div class="glass" style="padding:16px">
+        <div class="sec-title"><div class="l">🧾 这个账户的流水</div><span class="muted" id="accDetailSub" style="font-size:11.5px"></span></div>
+        <div id="accDetailList"></div>
       </div>
     </section>
 
@@ -1407,13 +1438,14 @@ function go(pane){
   $$('.pane').forEach(p=>p.classList.remove('on'));
   const el=$('#pane-'+pane); if(el) el.classList.add('on');
   /* 审批台、明细挂在「我的」下（明细入口在「我的」页里），底部高亮「我的」 */
-  const tabKey = (pane==='approval'||pane==='list') ? 'me' : pane;
+  const tabKey = (pane==='approval'||pane==='list') ? 'me' : (pane==='acc-detail' ? 'acc' : pane);
   $$('.tab').forEach(t=>t.classList.toggle('on',t.dataset.pane===tabKey));
   if(pane==='home') renderHome();
   if(pane==='list') renderList();
   if(pane==='stat') renderStat();
   if(pane==='me') renderMe();
   if(pane==='acc') renderAcc();
+  if(pane==='acc-detail') renderAccDetail();
   if(pane==='approval'){
     const ym=monthOf(new Date());
     const bud=budgetOf(ym), used=sumOf(recsOfMonth(ym),'expense');
@@ -2865,6 +2897,7 @@ function refreshAfterAvatar(){
   if($('#addMask').classList.contains('on')) renderAccSelect($('#aAcc').value||'');
   if($('#kpMask').classList.contains('on')) renderKpAccs();
   if($('#pane-me').classList.contains('on')) renderMe();
+  if($('#pane-acc-detail').classList.contains('on')) renderAccDetail();
 }
 function renderAcc(){
   const total=state.accounts.reduce((s,a)=>s+accBalance(a),0);
@@ -2872,7 +2905,7 @@ function renderAcc(){
   el.innerHTML=`<div style="font-size:12px;color:var(--ink-muted);margin-bottom:8px">所有账户合计：<b style="color:var(--primary-dark);font-size:14px">${fmt(total)}</b></div>`
     + state.accounts.map(a=>{
         const bal=accBalance(a);
-        return `<div class="list-row">
+        return `<div class="list-row acc-row" data-open="${esc(a.id)}" style="cursor:pointer">
         <div class="tl-ico" data-ico="${esc(a.id)}" style="cursor:pointer" title="点我换账户头像">${av(a.icon,'💳')}</div>
         <div class="lmain"><div class="lt">${esc(a.name)}</div><div class="ls">初始 ${fmt(a.init||0)}</div></div>
         <div style="text-align:right">
@@ -2882,7 +2915,8 @@ function renderAcc(){
         <span class="mini-x" data-del="${esc(a.id)}">✕</span>
       </div>`;
       }).join('');
-  el.querySelectorAll('[data-ico]').forEach(x=>x.onclick=()=>{
+  el.querySelectorAll('[data-ico]').forEach(x=>x.onclick=e=>{
+    e.stopPropagation();
     const a=state.accounts.find(y=>y.id===x.dataset.ico); if(!a) return;
     pickIcon(cur=>{
       a.icon=normAvatar(cur,'💳');
@@ -2890,8 +2924,13 @@ function renderAcc(){
       renderAcc(); refreshAfterAvatar(); toast('账户头像换好了');
     }, a.icon);
   });
-  el.querySelectorAll('[data-upd]').forEach(x=>x.onclick=()=>openAdjustForAcc(x.dataset.upd));
-  el.querySelectorAll('[data-del]').forEach(x=>x.onclick=()=>{
+  el.querySelectorAll('[data-open]').forEach(x=>x.onclick=e=>{
+    if(e.target.closest('[data-ico],[data-upd],[data-del]')) return;
+    openAccDetail(x.dataset.open);
+  });
+  el.querySelectorAll('[data-upd]').forEach(x=>x.onclick=e=>{e.stopPropagation();openAdjustForAcc(x.dataset.upd);});
+  el.querySelectorAll('[data-del]').forEach(x=>x.onclick=e=>{
+    e.stopPropagation();
     if(state.accounts.length<=1){toast('至少留一个账户');return;}
     const id=x.dataset.del;
     const used=state.records.filter(r=>r.acc===id||r.peer===id||r.from===id||r.to===id||(r.pays||[]).some(p=>p.acc===id)).length;
@@ -2909,6 +2948,109 @@ $('#btnAddAcc').onclick=()=>{
   accNewIcon='💳'; $('#accNewIco').innerHTML=av(accNewIcon,'💳');
   renderAcc(); refreshAfterAvatar(); toast('账户已添加');
 };
+
+/* ================= 账户流水（点账户进去，看从这个账户走的账） ================= */
+let accDetailId=null;
+function accDetailRecs(id){
+  return state.records.filter(r=>{
+    if(r.acc===id) return true;
+    if((r.pays||[]).some(p=>p.acc===id)) return true;
+    /* 成对转账：转出条 acc=转出账户，转入条 acc=转入账户，按 acc 命中即可，不能再按 peer 命中（会重复） */
+    if(r.type==='transfer' && !(r.pairId||r.dir)) return r.from===id||r.to===id;
+    return false;
+  });
+}
+/* 这笔账真正从这个账户扣/收了多少（组合支付按份额） */
+function accShare(r,id){
+  if(Array.isArray(r.pays)&&r.pays.length>1){
+    const p=r.pays.find(x=>x.acc===id);
+    return p?(+p.amount||0):0;
+  }
+  return +r.amount||0;
+}
+function accRowHtml(r){
+  /* 复用全局 rowHtml，但把金额方向按「这个账户」视角重画 */
+  const a=state.accounts.find(x=>x.id===accDetailId);
+  if(r.type==='transfer'){
+    const fee=+r.fee||0;
+    let sub, amtTxt, cls='transfer';
+    const mine=state.accounts.find(x=>x.id===r.acc), peer=state.accounts.find(x=>x.id===r.peer);
+    const mn=mine?mine.name:'已删账户', pn=peer?peer.name:'已删账户';
+    if(r.dir==='out' && r.acc===accDetailId){
+      sub=`转出 · ${mn} → ${pn}${fee?' · 手续费 '+fmt(fee):''}`; amtTxt='-'+fmt(r.amount);
+    }else if(r.dir==='in' && r.acc===accDetailId){
+      sub=`转入 · ${pn} → ${mn}`; amtTxt='+'+fmt(r.amount);
+    }else{
+      sub=`与 ${mn}${pn!==mn?' / '+pn:''} 转账`; amtTxt='·';
+    }
+    return `<div class="tl-item" data-id="${r.id}" onclick="editRec(${r.id})">
+      <div class="tl-ico">↔️</div>
+      <div class="tl-mid"><div class="tl-nm">${esc(r.note||'转账')}</div><div class="tl-sub">${esc(sub)}</div></div>
+      <div class="tl-amt ${cls}">${amtTxt}</div>
+    </div>`;
+  }
+  if(r.type==='adjust'){
+    const amt=+r.amount||0;
+    return `<div class="tl-item" data-id="${r.id}" onclick="editRec(${r.id})">
+      <div class="tl-ico">🧮</div>
+      <div class="tl-mid"><div class="tl-nm">${esc(r.note||'余额调整')}</div><div class="tl-sub">${esc((a?a.name:'已删账户')+' · 更新余额')}</div></div>
+      <div class="tl-amt transfer">${amt<0?'-':'+'}${fmt(Math.abs(amt))}</div>
+    </div>`;
+  }
+  const isOut = r.type==='expense';
+  const share = accShare(r, accDetailId);
+  const payList = (Array.isArray(r.pays)&&r.pays.length>1)?r.pays:null;
+  let accTxt='';
+  if(payList){
+    accTxt='组合付 ' + payList.map(p=>{const aa=state.accounts.find(x=>x.id===p.acc);return aa?aa.name:'已删账户';}).join('+') + ' · 本账户 '+fmt(share);
+  }else if(a){ accTxt=a.name; }
+  const rb=r.reimb?`<span style="color:var(--approved);font-weight:800">可报销</span>`:'';
+  const emoji=catEmoji(r.cat1,r.type);
+  const ico = r.img?`<img src="${r.img}" alt="">`:av(emoji,'✨');
+  return `<div class="tl-item" data-id="${r.id}" onclick="editRec(${r.id})">
+    <div class="tl-ico">${ico}</div>
+    <div class="tl-mid"><div class="tl-nm">${esc(r.note||r.cat2||r.cat1)}</div><div class="tl-sub">${esc([r.cat1,accTxt,rb].filter(Boolean).join(' · '))}</div></div>
+    <div class="tl-amt ${r.type}">${isOut?'-':'+'}${fmt(share)}</div>
+  </div>`;
+}
+function renderAccDetail(){
+  const a=state.accounts.find(x=>x.id===accDetailId);
+  if(!a){ go('acc'); return; }
+  const bal=accBalance(a);
+  $('#accDetailName').textContent=a.name;
+  $('#accDetailIco').innerHTML=av(a.icon,'💳');
+  $('#accDetailInit').textContent='初始 '+fmt(a.init||0);
+  const balEl=$('#accDetailBal');
+  balEl.textContent=fmt(bal);
+  balEl.style.color=bal>=0?'var(--ink)':'var(--expense)';
+  const recs=accDetailRecs(a.id).slice().sort((a2,b2)=>(b2.date||'').localeCompare(a2.date||'')||b2.id-a2.id);
+  const exp=recs.filter(r=>r.type==='expense').reduce((s,r)=>s+accShare(r,a.id),0);
+  const inc=recs.filter(r=>r.type==='income').reduce((s,r)=>s+accShare(r,a.id),0);
+  $('#accDetailExp').textContent=fmt(exp);
+  $('#accDetailInc').textContent=fmt(inc);
+  $('#accDetailCnt').textContent=recs.length;
+  $('#accDetailSub').textContent=`共 ${recs.length} 笔 · 含转账 / 余额调整`;
+  const listEl=$('#accDetailList');
+  if(!recs.length){
+    listEl.innerHTML=`<div class="empty">这个账户还没有流水<br>点首页 ＋ 记一笔，或从「账户」页转个账吧</div>`;
+    return;
+  }
+  const groups={};
+  recs.forEach(r=>{(groups[r.date]=groups[r.date]||[]).push(r);});
+  listEl.innerHTML=Object.entries(groups).map(([date,its])=>{
+    const dExp=its.filter(r=>r.type==='expense').reduce((s,r)=>s+accShare(r,a.id),0);
+    const lbl=date===todayStr()?'今天':date.slice(5).replace('-','月')+'日';
+    const wd=WD[new Date(date+'T00:00:00').getDay()];
+    return `<div class="tl-day"><span>${lbl} 周${wd}</span><span>${dExp?'支出 '+fmt(dExp):''}</span></div>`
+      + its.map(r=>accRowHtml(r)).join('');
+  }).join('');
+}
+function openAccDetail(id){
+  accDetailId=id;
+  renderAccDetail();
+  go('acc-detail');
+}
+
 
 /* ================= 更新余额（余额调整记录，不计收支） ================= */
 let adjAccId=null;
@@ -2956,6 +3098,7 @@ function afterRecordsChanged(){
   if($('#pane-stat').classList.contains('on')) renderStat();
   if($('#pane-me').classList.contains('on')) renderMe();
   if($('#pane-acc').classList.contains('on')) renderAcc();
+  if($('#pane-acc-detail').classList.contains('on')) renderAccDetail();
 }
 let adjEditId=null;
 function openAdjEdit(id){
