@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#f472b6">
-<meta name="jj-build" content="2026.12.24-e">
+<meta name="jj-build" content="2026.12.24-f">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>卷卷的账本</title>
 <style>
@@ -333,6 +333,9 @@
   .csv-map-row{display:flex;align-items:center;gap:8px;margin:6px 0;font-size:12px;}
   .csv-map-row span{width:64px;flex:none;color:var(--ink-muted);}
   .csv-map-row select{flex:1;min-width:0;}
+  .csv-tgt-row{display:flex;align-items:center;gap:8px;margin:6px 0;font-size:12px;}
+  .csv-tgt-row span{flex:1;min-width:0;color:var(--ink-sub);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .csv-tgt-row .csv-tgt{width:108px;flex:none;padding:7px 10px;border-radius:11px;font-size:12.5px;text-align:right;}
 
   /* ===== 分类管理 / 图标库 ===== */
   .cat-tabs{display:flex;gap:6px;margin:4px 0 10px;}
@@ -4292,6 +4295,24 @@ function renderCsvPreview(){
   const neutralHtml=showNeutral
     ? `<label class="csv-ck"><input type="checkbox" id="csvNeutral" ${c.opts.includeNeutral?'checked':''}> 连「不计收支」的流水也看看（转账/提现/还款类，本版暂不导入，只单独计数）</label>` : '';
   const total=plan.exp.length+plan.inc.length+plan.trs.length+plan.ads.length;
+  /* 账户对齐清单：这次涉及的账户 + 已有账户；填了旧软件余额就把它写进「初始余额」 */
+  const accRows=[], accSeen={};
+  const addAccRow=raw=>{
+    const nm=String(raw||'').trim()||'现金';
+    const ex=state.accounts.find(x=>csvAccFuzzy(x,nm));
+    const key=ex?ex.id:('new:'+nm);
+    if(accSeen[key]) return; accSeen[key]=1;
+    accRows.push({key, name:ex?ex.name:nm, isNew:!ex});
+  };
+  plan.exp.forEach(it=>addAccRow(it.accName)); plan.inc.forEach(it=>addAccRow(it.accName));
+  plan.ads.forEach(it=>addAccRow(it.accName)); plan.trs.forEach(it=>{addAccRow(it.fromName);addAccRow(it.toName);});
+  state.accounts.forEach(a=>{ if(!accSeen[a.id]){ accSeen[a.id]=1; accRows.push({key:a.id,name:a.name,isNew:false}); } });
+  const tgt=(c.targets=c.targets||{});
+  const tgtHtml=accRows.length?`<div class="glass" style="padding:10px 12px;margin-bottom:10px">
+      <div class="sec-title" style="margin-bottom:4px"><div class="l">🎯 对齐旧软件余额（可选）</div></div>
+      <p class="muted" style="font-size:11.5px;line-height:1.7;margin:0 0 4px">想和旧软件余额对上，就把旧软件里各账户的余额填进来；空着的不动。差额会记成该账户的「初始余额」，导完余额当场对得上，也不会多出调整记录。</p>
+      ${accRows.map(r=>`<div class="csv-tgt-row"><span>${esc(r.name)}${r.isNew?' <i style="font-style:normal;color:var(--ink-muted)">（新建）</i>':''}</span><input class="form-input csv-tgt" type="number" step="0.01" inputmode="decimal" placeholder="不填不管" data-k="${esc(r.key)}" value="${esc(tgt[r.key]||'')}"></div>`).join('')}
+    </div>`:'';
   $('#csvBody').innerHTML=`
     <div class="glass" style="padding:12px 14px;margin-bottom:10px">
       <div style="font-weight:800;font-size:13.5px">识别为：${esc(plan.srcLabel)}</div>
@@ -4303,8 +4324,9 @@ function renderCsvPreview(){
         ${plan.skip?` · 跳过 ${plan.skip} 行`:''}${plan.neutral?` · 不计收支 ${plan.neutral} 行（默认不导）`:''}${plan.dup?` · <span style="color:var(--expense)">重复跳过 ${plan.dup} 条</span>`:''}
       </div>
       ${plan.mapPairs.length?`<div class="muted" style="margin-top:6px;font-size:11.5px;line-height:1.8">分类自动对照：${plan.mapPairs.map(p=>esc(p.f)+' → <b>'+esc(p.t)+'</b>').join('，')}（其余一级名原样保留，没有的自动新建；二级名全部原样保留）</div>`:''}
-      <div class="muted" style="margin-top:6px;font-size:11.5px;line-height:1.8">账户按原名自动匹配，没有的自动新建（初始余额 0）；更新余额/平账会变成不计收支的「余额调整」；「退款&amp;报销」会写进备注。</div>
+      <div class="muted" style="margin-top:6px;font-size:11.5px;line-height:1.8">账户按原名自动匹配，没有的自动新建（初始余额 0，可在下面直接填旧软件余额对齐）；更新余额/平账会变成不计收支的「余额调整」；「退款&amp;报销」会写进备注。</div>
     </div>
+    ${tgtHtml}
     ${c.src==='generic'?csvGenericMapHtml():''}
     <label class="csv-ck"><input type="checkbox" id="csvDedup" ${c.opts.dedup?'checked':''}> 跳过重复记录（同一笔已经导过就跳过；本次文件里原本重复的仍全部保留）</label>
     ${neutralHtml}
@@ -4316,6 +4338,7 @@ function renderCsvPreview(){
   const dd=$('#csvDedup'); if(dd) dd.onchange=()=>{ c.opts.dedup=dd.checked; renderCsvPreview(); };
   const nt=$('#csvNeutral'); if(nt) nt.onchange=()=>{ c.opts.includeNeutral=nt.checked; renderCsvPreview(); };
   $$('#csvBody .csv-gmap').forEach(s=>s.onchange=()=>{ c.gmap[s.dataset.k]=+s.value; renderCsvPreview(); });
+  $$('#csvBody .csv-tgt').forEach(inp=>inp.oninput=()=>{ c.targets=c.targets||{}; c.targets[inp.dataset.k]=inp.value; });
   const goBtn=$('#btnDoCsvImport'); if(goBtn) goBtn.onclick=applyCsvImport;
 }
 function applyCsvImport(){
@@ -4376,6 +4399,20 @@ function applyCsvImport(){
     state.records.push(Object.assign({}, base, {id:newRecId(), dir:'out', acc:from, peer:to, fee:0}));
     state.records.push(Object.assign({}, base, {id:newRecId(), dir:'in', acc:to, peer:from, fee:0}));
   });
+  /* 5) 对齐旧软件余额：把差额写进账户「初始余额」，余额立刻对得上 */
+  let aligned=0;
+  Object.keys(c.targets||{}).forEach(key=>{
+    const raw=c.targets[key]; if(raw===''||raw==null) return;
+    const v=parseFloat(raw); if(!isFinite(v)) return;
+    let a=null;
+    if(key.indexOf('new:')===0){ const id=accMap[key.slice(4)]; a=state.accounts.find(x=>x.id===id); }
+    else a=state.accounts.find(x=>x.id===key);
+    if(!a) return;
+    const diff=Math.round((v-accBalance(a))*100)/100;
+    if(!diff) return;
+    a.init=Math.round(((+a.init||0)+diff)*100)/100;
+    aligned++;
+  });
   store.set('records',state.records);
   store.set('accounts',state.accounts);
   store.set('cats',state.cats);
@@ -4383,7 +4420,7 @@ function applyCsvImport(){
   $('#csvMask').classList.remove('on');
   afterRecordsChanged();
   if($('#pane-acc').classList.contains('on')) renderAcc();
-  toast(`导入完成：支出 ${plan.exp.length} · 收入 ${plan.inc.length} · 转账 ${plan.trs.length} 笔 · 调整 ${plan.ads.length} 条${newAccs.length?` · 新账户 ${newAccs.length} 个`:''}`);
+  toast(`导入完成：支出 ${plan.exp.length} · 收入 ${plan.inc.length} · 转账 ${plan.trs.length} 笔 · 调整 ${plan.ads.length} 条${newAccs.length?` · 新账户 ${newAccs.length} 个`:''}${aligned?` · 已对齐 ${aligned} 个账户余额`:''}`);
 }
 $('#btnImportCsv').onclick=()=>$('#csvFile').click();
 $('#csvClose').onclick=()=>{ csvImport=null; $('#csvMask').classList.remove('on'); };
