@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#f472b6">
-<meta name="jj-build" content="2026.12.24-j">
+<meta name="jj-build" content="2026.12.24-k">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>卷卷的账本</title>
 <style>
@@ -357,6 +357,7 @@
   .sub-inp{flex:1;min-width:0;border:none;border-bottom:1px solid transparent;background:transparent;font-family:inherit;font-size:13.5px;font-weight:600;color:var(--ink);padding:6px 2px;outline:none;}
   .sub-inp:focus{border-bottom-color:var(--primary);}
   .sub-del{flex:none;width:26px;height:26px;border-radius:9px;display:flex;align-items:center;justify-content:center;color:var(--ink-muted);font-size:12px;cursor:pointer;background:rgba(0,0,0,.035);}
+  .sub-merge{flex:none;width:26px;height:26px;border-radius:9px;display:flex;align-items:center;justify-content:center;color:var(--primary-dark);font-size:11px;cursor:pointer;background:rgba(var(--primary-rgb),.12);}
   .add-sub{display:flex;align-items:center;gap:8px;margin-top:10px;}
   .add-sub .ai{width:38px;height:38px;border-radius:12px;border:1px dashed rgba(var(--primary-rgb),.45);display:flex;align-items:center;justify-content:center;font-size:17px;flex:none;cursor:pointer;background:rgba(var(--primary-rgb),.06);}
   .add-sub .form-input{padding:10px 12px;font-size:13px;}
@@ -1047,7 +1048,7 @@
       <div class="sub-ico" id="ceIcon" style="width:52px;height:52px;border-radius:16px;font-size:24px">🍜</div>
       <input class="form-input" id="ceName" placeholder="分类名称，如 宠物">
     </div>
-    <div class="sec-title" style="margin-top:16px"><div class="l">二级分类</div><span class="muted" style="font-weight:600">点图标换图</span></div>
+    <div class="sec-title" style="margin-top:16px"><div class="l">二级分类</div><span class="muted" style="font-weight:600">点图标换图 · 点 🔀 合并到其他二级</span></div>
     <div id="ceSubs"></div>
     <div class="add-sub">
       <div class="ai" id="ceNewSubIcon">✨</div>
@@ -1069,6 +1070,15 @@
     <div class="sheet-h"><span id="cmTitle">合并分类</span><span class="x" id="cmClose">✕</span></div>
     <p class="muted" id="cmHint" style="margin:0 0 8px;line-height:1.65"></p>
     <div id="cmList"></div>
+  </div>
+</div>
+
+<!-- 合并二级分类：选一个目标二级 -->
+<div class="mask" id="subMergeMask">
+  <div class="sheet">
+    <div class="sheet-h"><span id="smTitle">合并二级分类</span><span class="x" id="smClose">✕</span></div>
+    <p class="muted" id="smHint" style="margin:0 0 8px;line-height:1.65"></p>
+    <div id="smList"></div>
   </div>
 </div>
 
@@ -3617,6 +3627,7 @@ function renderCeSubs(){
   box.innerHTML=catEdit.subs.map((s,i)=>`<div class="sub-row">
     <div class="sub-ico" data-ico="${i}">${av(s.e,'✨')}</div>
     <input class="sub-inp" data-nm="${i}" value="${esc(s.k)}" placeholder="二级分类名">
+    <div class="sub-merge" data-mg="${i}" title="把这个二级分类合并到别的二级">🔀</div>
     <div class="sub-del" data-rm="${i}">✕</div>
   </div>`).join('');
   box.querySelectorAll('[data-ico]').forEach(el=>{
@@ -3633,6 +3644,10 @@ function renderCeSubs(){
       if(catEdit.subs.length<=1){toast('至少留一个二级分类');return;}
       catEdit.subs.splice(i,1); renderCeSubs();
     };
+  });
+  box.querySelectorAll('[data-mg]').forEach(el=>{
+    const i=+el.dataset.mg;
+    el.onclick=()=>openSubMerge(i);
   });
   $('#ceNewSubIcon').innerHTML=av(catEdit.newE,'✨');
 }
@@ -3707,6 +3722,80 @@ $('#ceSave').onclick=()=>{
   $('#catEditMask').classList.remove('on');
   renderCat(); refreshCatUI();
 };
+
+/* ---- 合并二级分类：源二级下的账单一律改记到目标二级（一级跟着目标），原二级删掉 ---- */
+let subMergeSrc=null;
+function openSubMerge(i){
+  if(!catEdit||catEdit.idx<0) return;
+  const cat=catList(catTp)[catEdit.idx]; if(!cat) return;
+  const s=catEdit.subs&&catEdit.subs[i]; if(!s) return;
+  const srcCat=cat.k, curName=String(s.k||'').trim();
+  /* 刚改了名/新加的二级还没保存的话，先让用户保存，避免合并到一半的名字 */
+  if(s._o && s._o!==curName){ toast('这个二级刚改了名，先点「保存」再合并'); return; }
+  if(!curName || !(cat.subs||[]).some(x=>x.k===curName)){ toast('先点「保存」再合并这个二级'); return; }
+  const srcSub=curName;
+  subMergeSrc={tp:catTp, cat:srcCat, sub:srcSub};
+  $('#smTitle').textContent=`把「${srcCat} · ${srcSub}」合并到…`;
+  $('#smHint').textContent='选一个要并进去的二级分类。合并后：这个二级下面的账单会改记到目标二级（所属一级也跟着目标走），原二级会被删掉（不可撤销）。';
+  const rows=[];
+  catList(catTp).forEach(c=>{
+    (c.subs||[]).forEach(x=>{
+      if(c.k===srcCat && x.k===srcSub) return;
+      const used=state.records.filter(r=>r.type===catTp && r.cat1===c.k && r.cat2===x.k).length;
+      rows.push(`<div class="list-row" data-st="${encodeURIComponent(c.k)}|${encodeURIComponent(x.k)}" style="cursor:pointer">
+        <div class="tl-ico">${av(x.e,'✨')}</div>
+        <div class="lmain"><div class="lt">${esc(x.k)} <span style="font-size:11px;color:var(--ink-muted);font-weight:600">· ${esc(c.k)}</span></div><div class="ls">${used} 笔</div></div>
+        <div class="arrow">›</div></div>`);
+    });
+  });
+  $('#smList').innerHTML=rows.join('')||'<div class="empty">没有其他二级分类可以合并</div>';
+  $('#smList').querySelectorAll('[data-st]').forEach(el=>el.onclick=()=>doSubMerge(el.dataset.st));
+  $('#subMergeMask').classList.add('on');
+}
+function doSubMerge(val){
+  if(!subMergeSrc) return;
+  const parts=String(val||'').split('|');
+  if(parts.length<2) return;
+  const tc=decodeURIComponent(parts[0]), ts=decodeURIComponent(parts[1]);
+  const tp=subMergeSrc.tp, sc=subMergeSrc.cat, ss=subMergeSrc.sub;
+  if(sc===tc && ss===ts){ toast('不能合并到自己'); return; }
+  const list=catList(tp);
+  const srcCat=list.find(c=>c.k===sc), tgtCat=list.find(c=>c.k===tc);
+  if(!srcCat||!tgtCat||!(tgtCat.subs||[]).some(x=>x.k===ts)){ toast('分类不在了，重开一下分类管理'); return; }
+  const moved=state.records.filter(r=>r.type===tp && r.cat1===sc && r.cat2===ss).length;
+  const msg=`把「${sc} · ${ss}」合并到「${tc} · ${ts}」？\n`+
+    (moved?`- 这个二级下的 ${moved} 笔账单会改记到「${tc} · ${ts}」\n`:'')+
+    `- 原二级「${ss}」会被删掉（不可撤销）`;
+  if(!confirm(msg)) return;
+  /* 1) 账单一起合并：二级和一级都改成目标的 */
+  state.records.forEach(r=>{
+    if(r.type===tp && r.cat1===sc && r.cat2===ss){ r.cat1=tc; r.cat2=ts; }
+  });
+  /* 2) 周期记账规则同步 */
+  state.recurring.forEach(rc=>{
+    const rtp=(rc.type==='income'?'income':'expense');
+    if(rtp===tp && rc.cat1===sc && rc.cat2===ss){ rc.cat1=tc; rc.cat2=ts; }
+  });
+  /* 3) 删掉源二级；源一级至少留一个二级 */
+  srcCat.subs=(srcCat.subs||[]).filter(x=>x.k!==ss);
+  if(!srcCat.subs.length) srcCat.subs.push({k:'其他', e:'✨'});
+  /* 4) 正在选的分类修正 */
+  if(state.recType===tp){
+    if(state.recCat===sc && state.recSub===ss){ state.recCat=tc; state.recSub=ts; }
+    const ls=subNames(state.recCat,state.recType);
+    if(!ls.includes(state.recSub)) state.recSub=ls[0]||'';
+  }
+  store.set('cats',state.cats);
+  store.set('records',state.records);
+  store.set('recurring',state.recurring);
+  subMergeSrc=null;
+  $('#subMergeMask').classList.remove('on');
+  $('#catEditMask').classList.remove('on');
+  renderCat(); refreshCatUI();
+  toast(`已把「${ss}」合并到「${ts}」${moved?'，'+moved+' 笔账一起并过去了':''} ✓`);
+}
+$('#smClose').onclick=()=>{ subMergeSrc=null; $('#subMergeMask').classList.remove('on'); };
+$('#subMergeMask').onclick=e=>{ if(e.target.id==='subMergeMask'){ subMergeSrc=null; $('#subMergeMask').classList.remove('on'); } };
 
 /* ---- 合并分类：源分类的账单、二级、周期规则、预算全部并进目标分类 ---- */
 let cmSrc=null;
