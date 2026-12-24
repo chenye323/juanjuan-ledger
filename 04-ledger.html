@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#f472b6">
-<meta name="jj-build" content="2026.12.24-k">
+<meta name="jj-build" content="2026.12.24-l">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>卷卷的账本</title>
 <style>
@@ -330,6 +330,11 @@
   .acc-upd:active{transform:scale(.94);}
   .acc-row:active{background:rgba(var(--primary-rgb),.06);}
   .acc-detail-ico{width:54px;height:54px;font-size:26px;border-radius:16px;background:var(--input-bg);display:flex;align-items:center;justify-content:center;}
+  .book-switch{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:2px 2px 10px;padding:9px 13px;border-radius:16px;background:rgba(255,255,255,.74);border:1px solid var(--card-border);box-shadow:0 4px 14px -8px rgba(0,0,0,.12);cursor:pointer;font-size:13px;}
+  .book-switch:active{transform:scale(.99);}
+  .book-switch .bs-l{display:flex;align-items:center;gap:6px;min-width:0;}
+  .book-switch .bs-l b{font-weight:800;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .book-switch .bs-r{font-size:11.5px;font-weight:700;color:var(--primary-dark);flex:none;}
   .csv-ck{display:flex;gap:8px;align-items:flex-start;font-size:12.5px;line-height:1.6;margin:8px 0;cursor:pointer;}
   .csv-ck input{margin-top:3px;width:16px;height:16px;flex:none;}
   .csv-map-row{display:flex;align-items:center;gap:8px;margin:6px 0;font-size:12px;}
@@ -469,6 +474,10 @@
 
     <!-- ================= 首页 ================= -->
     <section class="pane on" id="pane-home">
+      <div class="book-switch" id="bookSwitch" onclick="openBooks()">
+        <span class="bs-l"><span id="bookSwitchIco">📒</span> <b id="bookSwitchName">日常账本</b></span>
+        <span class="bs-r">切换 / 管理 ▾</span>
+      </div>
       <div class="hero">
         <div class="hero-top">
           <div class="seg">
@@ -619,6 +628,7 @@
       </div>
 
       <div class="glass" style="padding:14px 18px">
+        <div class="entry-row" onclick="openBooks()"><div class="entry-ico">📒</div><div class="entry-mid"><div class="entry-title">账本管理</div><div class="entry-sub" id="booksSub">切换 / 新建 / 改名账本</div></div><div class="arrow">›</div></div>
         <div class="entry-row" onclick="go('list')"><div class="entry-ico">📋</div><div class="entry-mid"><div class="entry-title">明细</div><div class="entry-sub" id="listSub">按月看流水、日历视图</div></div><div class="arrow">›</div></div>
         <div class="entry-row" onclick="openDue()"><div class="entry-ico">⏰</div><div class="entry-mid"><div class="entry-title">待付 & 待收</div><div class="entry-sub" id="dueSub">尾款、房租、别人欠我的</div></div><div class="arrow">›</div></div>
         <div class="entry-row" onclick="openGoal()"><div class="entry-ico">🏺</div><div class="entry-mid"><div class="entry-title">存钱罐</div><div class="entry-sub" id="goalSub">攒钱小目标</div></div><div class="arrow">›</div></div>
@@ -1025,6 +1035,31 @@
   </div>
 </div>
 
+<!-- 账本管理 -->
+<div class="mask" id="booksMask">
+  <div class="sheet">
+    <div class="sheet-h">📒 我的账本 <span class="x" id="booksClose">✕</span></div>
+    <p class="muted" style="margin:0 0 8px;line-height:1.65">点一个账本切换过去：首页、明细、报表、搜索、账户流水只看当前账本的账；账户、分类和账户余额是所有账本通用的（余额是全部账本合计）。</p>
+    <div id="bookList"></div>
+    <div style="height:12px"></div>
+    <button class="btn sm" id="btnNewBook">＋ 新建账本</button>
+  </div>
+</div>
+
+<!-- 新建 / 编辑账本 -->
+<div class="mask" id="bookEditMask">
+  <div class="sheet">
+    <div class="sheet-h"><span id="beTitle">新建账本</span><span class="x" id="beClose">✕</span></div>
+    <div style="display:flex;gap:10px;align-items:center;margin-top:6px">
+      <div class="sub-ico" id="beIco" style="width:52px;height:52px;border-radius:16px;font-size:24px">📒</div>
+      <input class="form-input" id="beName" placeholder="账本名称，如 公司账本">
+    </div>
+    <p class="muted" style="margin:8px 0 0;font-size:11.5px">点左边图标可以换 emoji（或从相册选图）。</p>
+    <div style="height:12px"></div>
+    <button class="btn sm" id="beSave">保存</button>
+  </div>
+</div>
+
 <!-- 分类管理 -->
 <div class="mask" id="catMask">
   <div class="sheet">
@@ -1327,7 +1362,7 @@ function migrate(recs){
     /* 旧版单条转账（from/to）→ 拆成「转出 + 转入」成对两条，余额算法不变 */
     if(r.type==='transfer' && !r.dir && !r.pairId && (r.from||r.to)){
       const pid='tp_'+r.id;
-      const base={type:'transfer', pairId:pid, amount:+r.amount||0, date:r.date||todayStr(), note:r.note||'', tags:r.tags||[], img:r.img||'', reimb:0, cat1:'', cat2:''};
+      const base={type:'transfer', pairId:pid, amount:+r.amount||0, date:r.date||todayStr(), note:r.note||'', tags:r.tags||[], img:r.img||'', reimb:0, cat1:'', cat2:'', book:r.book||DEFAULT_BOOK_ID};
       out.push(Object.assign({}, base, {id:r.id||newRecId(), dir:'out', acc:r.from||'', peer:r.to||'', fee:+r.fee||0}));
       out.push(Object.assign({}, base, {id:newRecId(), dir:'in', acc:r.to||'', peer:r.from||'', fee:0}));
       return;
@@ -1345,6 +1380,8 @@ function migrate(recs){
     o.tags=r.tags||[];
     o.img=r.img||'';
     o.reimb=r.reimb?1:0;
+    /* 多账本：老数据没有 book 字段的一律归到默认账本「日常账本」 */
+    o.book=r.book||DEFAULT_BOOK_ID;
     if(Array.isArray(r.pays)&&r.pays.length){
       o.pays=r.pays.map(x=>({acc:(x&&x.acc)||'',amount:+((x&&x.amount)||0)})).filter(x=>x.acc);
       if(o.pays.length<2) delete o.pays;
@@ -1358,6 +1395,33 @@ function migrate(recs){
 
 const CATS0 = normCats(store.get('cats',null));
 
+/* ================= 多账本 ================= */
+const DEFAULT_BOOK_ID='b1';
+const DEFAULT_BOOK={id:DEFAULT_BOOK_ID,name:'日常账本',icon:'📒'};
+function cleanBooks(list){
+  const out=[];
+  (Array.isArray(list)?list:[]).forEach(b=>{
+    if(!b||!b.name) return;
+    const id=String(b.id||('b'+Date.now()+'_'+out.length));
+    if(out.some(x=>x.id===id)) return;
+    out.push({id, name:String(b.name).trim()||'未命名账本', icon:normAvatar(b.icon,'📒')});
+  });
+  if(!out.length) out.push(Object.assign({},DEFAULT_BOOK));
+  return out;
+}
+function curBookId(){
+  const bs=state.books||[];
+  if(!bs.some(b=>b.id===state.curBook)) state.curBook=(bs[0]||{}).id||DEFAULT_BOOK_ID;
+  return state.curBook;
+}
+function curBookObj(){ return (state.books||[]).find(b=>b.id===curBookId())||DEFAULT_BOOK; }
+function curBookName(){ return curBookObj().name; }
+/* 当前账本的账单（没有任何 book 字段的老记录算默认账本） */
+function bookRecs(){
+  const b=curBookId();
+  return state.records.filter(r=>(r.book||DEFAULT_BOOK_ID)===b);
+}
+
 let state = {
   records: migrate(store.get('records',[])),
   favs: store.get('favs',[]),
@@ -1368,6 +1432,8 @@ let state = {
     {id:'a3',name:'支付宝',init:0,icon:'💙'},
     {id:'a4',name:'银行卡',init:0,icon:'💳'}
   ]),
+  books: cleanBooks(store.get('books',null)),
+  curBook: (store.getRaw('curbook')||DEFAULT_BOOK_ID),
   budgets: store.get('budgets',{}),
   dues: store.get('dues',[]),
   goals: store.get('goals',[]),
@@ -1412,6 +1478,8 @@ let state = {
 };
 /* 明细维度兜底：只认 year / month / day，其他回退按月 */
 if(!['year','month','day'].includes(state.listDim)) state.listDim='month';
+/* 账本兜底：curBook 不存在则回退到第一个账本 */
+if(!state.books.some(b=>b.id===state.curBook)) state.curBook=state.books[0].id;
 if(!['year','month','day'].includes(state.repDim)) state.repDim='month';
 
 /* ================= 主题 ================= */
@@ -1472,6 +1540,107 @@ function recEmoji(r){
   const tp=r.type==='income'?'income':'expense';
   return subEmoji(r.cat1,r.cat2,tp) || catEmoji(r.cat1,r.type);
 }
+
+/* ================= 多账本：切换 / 管理 ================= */
+let bookEditId=null, bookNewIco='📒';
+function renderBookSwitch(){
+  const b=curBookObj();
+  const ico=$('#bookSwitchIco'), nm=$('#bookSwitchName');
+  if(ico) ico.innerHTML=av(b.icon,'📒');
+  if(nm) nm.textContent=b.name;
+  const sb=$('#booksSub');
+  if(sb) sb.textContent=`当前：${b.name} · 共 ${state.books.length} 个账本`;
+}
+function openBooks(){ renderBooks(); $('#booksMask').classList.add('on'); }
+function renderBooks(){
+  const box=$('#bookList'); if(!box) return;
+  box.innerHTML=state.books.map(b=>{
+    const cnt=state.records.filter(r=>(r.book||DEFAULT_BOOK_ID)===b.id).length;
+    const cur=b.id===curBookId();
+    return `<div class="list-row" data-sw="${esc(b.id)}" style="cursor:pointer">
+      <div class="tl-ico">${av(b.icon,'📒')}</div>
+      <div class="lmain"><div class="lt">${esc(b.name)} ${cur?'<span class="cat-tag">当前</span>':''}</div><div class="ls">${cnt} 笔</div></div>
+      <span class="mini-x" data-be="${esc(b.id)}" title="改名 / 换图标" style="color:var(--primary-dark)">✏️</span>
+      <span class="mini-x" data-bd="${esc(b.id)}" title="删除账本">✕</span>
+    </div>`;
+  }).join('');
+  box.querySelectorAll('[data-sw]').forEach(el=>el.onclick=e=>{
+    if(e.target.closest('[data-be],[data-bd]')) return;
+    switchBook(el.dataset.sw);
+  });
+  box.querySelectorAll('[data-be]').forEach(el=>el.onclick=e=>{e.stopPropagation();openBookEdit(el.dataset.be);});
+  box.querySelectorAll('[data-bd]').forEach(el=>el.onclick=e=>{e.stopPropagation();delBook(el.dataset.bd);});
+}
+function afterBookChanged(){
+  renderHome();
+  if($('#pane-list').classList.contains('on')) renderList();
+  if($('#pane-stat').classList.contains('on')) renderStat();
+  if($('#pane-me').classList.contains('on')) renderMe();
+  if($('#pane-acc-detail').classList.contains('on')) renderAccDetail();
+  if($('#searchMask').classList.contains('on')) renderSearchResults();
+}
+function switchBook(id){
+  if(!state.books.some(b=>b.id===id)) return;
+  state.curBook=id;
+  store.setRaw('curbook',id);
+  $('#booksMask').classList.remove('on');
+  renderBookSwitch();
+  afterBookChanged();
+  toast('已切换到「'+curBookName()+'」');
+}
+function openBookEdit(id){
+  bookEditId=id||null;
+  const b=id?state.books.find(x=>x.id===id):null;
+  bookNewIco=b?(b.icon||'📒'):'📒';
+  $('#beTitle').textContent=b?'编辑账本':'新建账本';
+  $('#beName').value=b?b.name:'';
+  $('#beIco').innerHTML=av(bookNewIco,'📒');
+  $('#bookEditMask').classList.add('on');
+  setTimeout(()=>{ try{$('#beName').focus();}catch(e){} },240);
+}
+function delBook(id){
+  if(state.books.length<=1){ toast('至少留一个账本'); return; }
+  const b=state.books.find(x=>x.id===id); if(!b) return;
+  const cnt=state.records.filter(r=>(r.book||DEFAULT_BOOK_ID)===id).length;
+  const msg=`删掉账本「${b.name}」？`+(cnt?`\n里面有 ${cnt} 笔账，会一起删掉（不可恢复）。`:'\n里面没有账。')+(id===curBookId()?'\n删完会自动切到第一个账本。':'');
+  if(!confirm(msg)) return;
+  state.records=state.records.filter(r=>(r.book||DEFAULT_BOOK_ID)!==id);
+  state.books=state.books.filter(x=>x.id!==id);
+  state.recurring=state.recurring.filter(rc=>(rc.book||DEFAULT_BOOK_ID)!==id);
+  if(state.curBook===id) state.curBook=state.books[0].id;
+  store.set('records',state.records); store.set('books',state.books);
+  store.set('recurring',state.recurring); store.setRaw('curbook',state.curBook);
+  renderBookSwitch(); renderBooks(); afterBookChanged();
+  toast('账本已删除');
+}
+$('#beIco').onclick=()=>pickIcon(cur=>{bookNewIco=normAvatar(cur,'📒');$('#beIco').innerHTML=av(bookNewIco,'📒');},bookNewIco);
+$('#beSave').onclick=()=>{
+  const nm=$('#beName').value.trim();
+  if(!nm){ toast('先写个账本名'); return; }
+  if(state.books.some(b=>b.name===nm && b.id!==bookEditId)){ toast('已经有同名账本了'); return; }
+  let wasNew=false;
+  if(bookEditId){
+    const b=state.books.find(x=>x.id===bookEditId); if(!b) return;
+    b.name=nm; b.icon=bookNewIco||'📒';
+    store.set('books',state.books);
+  }else{
+    const nb={id:'b'+Date.now()+'_'+(state.books.length+1), name:nm, icon:bookNewIco||'📒'};
+    state.books.push(nb);
+    state.curBook=nb.id; store.setRaw('curbook',nb.id);
+    store.set('books',state.books);
+    wasNew=true;
+  }
+  bookEditId=null;
+  $('#bookEditMask').classList.remove('on');
+  renderBookSwitch(); renderBooks(); afterBookChanged();
+  if(wasNew) $('#booksMask').classList.remove('on');
+  toast(wasNew?('账本「'+nm+'」建好了，已切过去'):'已保存');
+};
+$('#booksClose').onclick=()=>$('#booksMask').classList.remove('on');
+$('#booksMask').onclick=e=>{ if(e.target.id==='booksMask') $('#booksMask').classList.remove('on'); };
+$('#btnNewBook').onclick=()=>openBookEdit(null);
+$('#beClose').onclick=()=>{ bookEditId=null; $('#bookEditMask').classList.remove('on'); };
+$('#bookEditMask').onclick=e=>{ if(e.target.id==='bookEditMask'){ bookEditId=null; $('#bookEditMask').classList.remove('on'); } };
 
 /* ================= 导航 ================= */
 function go(pane){
@@ -1534,7 +1703,7 @@ function parseJSON(txt){
 }
 
 /* ================= 统计 ================= */
-function recsOfMonth(ym){return state.records.filter(r=>r.date&&r.date.startsWith(ym));}
+function recsOfMonth(ym){return bookRecs().filter(r=>r.date&&r.date.startsWith(ym));}
 function sumOf(list,type){return list.filter(r=>r.type===type).reduce((s,r)=>s+(+r.amount||0),0);}
 function budgetOf(ym){return +state.budgets[ym]||0;}
 function accBalance(acc){
@@ -1568,6 +1737,7 @@ function accBalance(acc){
 
 /* ================= 首页 ================= */
 function renderHome(){
+  renderBookSwitch();
   const ym=state.curMonth;
   const m=recsOfMonth(ym);
   const exp=sumOf(m,'expense'), inc=sumOf(m,'income');
@@ -1606,7 +1776,7 @@ function renderHome(){
   renderQuick();
 
   // 今天
-  const today=state.records.filter(r=>r.date===todayStr());
+  const today=bookRecs().filter(r=>r.date===todayStr());
   const tExp=sumOf(today,'expense');
   $('#todaySum').textContent = today.length?`支出 ${fmt(tExp)} · ${today.length} 笔`:'今天还没记账';
   $('#todayList').innerHTML = today.length
@@ -1767,7 +1937,7 @@ function saveKp(){
   if(!amt||amt<=0){toast('先输金额呀');return;}
   const rec={
     id:Date.now(), type:'expense', cat1:kp.cat, cat2:kp.sub,
-    amount:amt, note:'', date:todayStr(), acc:kp.acc, tags:[], img:'', reimb:0
+    amount:amt, note:'', date:todayStr(), acc:kp.acc, tags:[], img:'', reimb:0, book:curBookId()
   };
   state.records.push(rec);
   store.set('records',state.records);
@@ -1791,8 +1961,8 @@ let sayRec=null, sayKept=false, sayClosed=false;
 
 function recContext(rec){
   const ym=(rec.date||todayStr()).slice(0,7);
-  const mRecs=state.records.filter(r=>(r.date||'').startsWith(ym));
-  const dayRecs=state.records.filter(r=>r.date===rec.date);
+  const mRecs=bookRecs().filter(r=>(r.date||'').startsWith(ym));
+  const dayRecs=bookRecs().filter(r=>r.date===rec.date);
   const catTotal=mRecs.filter(r=>r.type===rec.type&&r.cat1===rec.cat1).reduce((s,r)=>s+(+r.amount||0),0);
   const catToday=dayRecs.filter(r=>r.type==='expense'&&r.cat1===rec.cat1).length;
   const subToday=rec.cat2?dayRecs.filter(r=>r.type==='expense'&&r.cat2===rec.cat2).length:0;
@@ -2377,6 +2547,7 @@ $('#btnSaveRec').onclick=()=>{
   if(pays) rec.pays=pays;
   const isNew=!state.editId;
   if(isNew){
+    rec.book=curBookId();
     state.records.push(rec);
   }else{
     const i=state.records.findIndex(x=>String(x.id)===String(state.editId));
@@ -2449,15 +2620,16 @@ const WD=['日','一','二','三','四','五','六'];
 function listYM(){ return state.listY+'-'+pad(state.listM); }
 function syncListToCurMonth(){ const [y,m]=state.curMonth.split('-').map(Number); state.listY=y; state.listM=m; }
 function listYears(){
-  const set=new Set(state.records.map(r=>+((r.date||'').slice(0,4))).filter(Boolean));
+  const set=new Set(bookRecs().map(r=>+((r.date||'').slice(0,4))).filter(Boolean));
   set.add(state.listY); set.add(new Date().getFullYear());
   return [...set].sort((a,b)=>b-a);
 }
 function listRecs(){
   const d=state.listDim, y=state.listY, m=pad(state.listM), day=pad(state.listD);
-  if(d==='year') return state.records.filter(r=>r.date&&r.date.startsWith(y+'-'));
-  if(d==='day') return state.records.filter(r=>r.date===`${y}-${m}-${day}`);
-  return state.records.filter(r=>r.date&&r.date.startsWith(`${y}-${m}`));
+  const pool=bookRecs();
+  if(d==='year') return pool.filter(r=>r.date&&r.date.startsWith(y+'-'));
+  if(d==='day') return pool.filter(r=>r.date===`${y}-${m}-${day}`);
+  return pool.filter(r=>r.date&&r.date.startsWith(`${y}-${m}`));
 }
 function fillDimBar(){
   const ySel=$('#selY'), mSel=$('#selM'), dSel=$('#selD');
@@ -2588,7 +2760,7 @@ function renderSearchResults(){
     box.innerHTML='';
     return;
   }
-  const list=state.records.filter(r=>recMatchesQuery(r,q)).sort((a,b)=>(b.date||'').localeCompare(a.date||'')||b.id-a.id);
+  const list=bookRecs().filter(r=>recMatchesQuery(r,q)).sort((a,b)=>(b.date||'').localeCompare(a.date||'')||b.id-a.id);
   const exp=sumOf(list,'expense'), inc=sumOf(list,'income');
   st.textContent=`找到 ${list.length} 笔`+(list.length?` · 支出 ${fmt(exp)} · 收入 ${fmt(inc)}`:'');
   if(!list.length){ box.innerHTML='<div class="empty">没搜到相关账单<br>换个词试试（价格 / 备注 / 分类名都行）</div>'; return; }
@@ -2678,9 +2850,10 @@ const CHART_COLORS=['#f472b6','#60a5fa','#fbbf24','#34d399','#a78bfa','#fb7185',
 function repYM(){ return state.repY+'-'+pad(state.repM); }
 function repRecs(){
   const y=state.repY, m=pad(state.repM), d=pad(state.repD);
-  if(state.repDim==='year') return state.records.filter(r=>r.date&&r.date.startsWith(y+'-'));
-  if(state.repDim==='day') return state.records.filter(r=>r.date===`${y}-${m}-${d}`);
-  return state.records.filter(r=>r.date&&r.date.startsWith(`${y}-${m}`));
+  const pool=bookRecs();
+  if(state.repDim==='year') return pool.filter(r=>r.date&&r.date.startsWith(y+'-'));
+  if(state.repDim==='day') return pool.filter(r=>r.date===`${y}-${m}-${d}`);
+  return pool.filter(r=>r.date&&r.date.startsWith(`${y}-${m}`));
 }
 function repRangeLabel(){
   if(state.repDim==='year') return state.repY+'年';
@@ -2688,7 +2861,7 @@ function repRangeLabel(){
   return monthLabel(repYM());
 }
 function repYears(){
-  const set=new Set(state.records.map(r=>+((r.date||'').slice(0,4))).filter(Boolean));
+  const set=new Set(bookRecs().map(r=>+((r.date||'').slice(0,4))).filter(Boolean));
   set.add(state.repY); set.add(new Date().getFullYear());
   return [...set].sort((a,b)=>b-a);
 }
@@ -2760,7 +2933,7 @@ function renderStat(){
   if(dim==='year'){
     if(trendTitle) trendTitle.textContent='📊 近 6 年支出';
     const yrs=[]; for(let i=5;i>=0;i--) yrs.push(state.repY-i);
-    const vals=yrs.map(y=>sumOf(state.records.filter(r=>r.date&&r.date.startsWith(y+'-')),'expense'));
+    const vals=yrs.map(y=>sumOf(bookRecs().filter(r=>r.date&&r.date.startsWith(y+'-')),'expense'));
     const mx=Math.max(...vals,1);
     $('#trendBars').innerHTML=yrs.map((y,i)=>
       `<div class="cb-col"><div class="cb-val">${vals[i]?Math.round(vals[i]):''}</div>
@@ -2822,7 +2995,7 @@ function renderHeatmap(){
   const days=daysIn(ym);
   const first=new Date(y,m-1,1).getDay();
   const byDay={};
-  state.records.filter(r=>r.type==='expense'&&r.date&&r.date.startsWith(ym)).forEach(r=>{
+  bookRecs().filter(r=>r.type==='expense'&&r.date&&r.date.startsWith(ym)).forEach(r=>{
     const d=+r.date.slice(8,10); byDay[d]=(byDay[d]||0)+r.amount;
   });
   const maxV=Math.max(...Object.values(byDay),0);
@@ -2845,7 +3018,7 @@ function renderHeatmap(){
   box.innerHTML=html;
   box.querySelectorAll('.hm-c').forEach(el=>el.onclick=()=>{
     const ds=el.dataset.date;
-    const list=state.records.filter(r=>r.date===ds);
+    const list=bookRecs().filter(r=>r.date===ds);
     if(!list.length){$('#hmDetail').textContent=ds.slice(5).replace('-','月')+'日 这天没有记录';return;}
     const exp=list.filter(r=>r.type==='expense').reduce((s,r)=>s+r.amount,0);
     $('#hmDetail').innerHTML=`<b>${ds.slice(5).replace('-','月')}日</b> 花了 ${fmt(exp)}：`+
@@ -2866,7 +3039,7 @@ $$('#scopeChips .chip').forEach(c=>c.onclick=()=>{
   $$('#scopeChips .chip').forEach(x=>x.classList.toggle('on',x===c));
 });
 function scopeRecords(){
-  const recs=state.records, now=new Date();
+  const recs=bookRecs(), now=new Date();
   if(state.scope==='today') return recs.filter(r=>r.date===todayStr());
   if(state.scope==='week'){const d7=ymd(new Date(now.getTime()-6*864e5));return recs.filter(r=>r.date>=d7);}
   return recsOfMonth(repYM());
@@ -3047,7 +3220,7 @@ $('#btnAddAcc').onclick=()=>{
 /* ================= 账户流水（点账户进去，看从这个账户走的账） ================= */
 let accDetailId=null;
 function accDetailRecs(id){
-  return state.records.filter(r=>{
+  return bookRecs().filter(r=>{
     if(r.acc===id) return true;
     if((r.pays||[]).some(p=>p.acc===id)) return true;
     /* 成对转账：转出条 acc=转出账户，转入条 acc=转入账户，按 acc 命中即可，不能再按 peer 命中（会重复） */
@@ -3180,7 +3353,7 @@ $('#btnSaveAdj').onclick=()=>{
   if(Math.abs(d)<0.005){ toast('余额已经一致，不用调整'); adjAccId=null; $('#adjustMask').classList.remove('on'); return; }
   state.records.push({ id:newRecId(), type:'adjust', cat1:'余额调整', cat2:'', amount:d,
     note:$('#adjNote').value.trim()||'余额调整', date:$('#adjDate').value||todayStr(),
-    acc:a.id, tags:[], img:'', reimb:0 });
+    acc:a.id, tags:[], img:'', reimb:0, book:curBookId() });
   store.set('records',state.records);
   adjAccId=null;
   $('#adjustMask').classList.remove('on');
@@ -3283,6 +3456,7 @@ $('#btnSaveTransfer').onclick=()=>{
     const pairId=old.pairId||('tp_'+old.id);
     const base=Object.assign({}, pr.out||old, {type:'transfer', pairId, cat1:'', cat2:'', amount:amt, date, note, tags:[], img:'', reimb:0, from:undefined, to:undefined});
     delete base.from; delete base.to;
+    if(!base.book) base.book=curBookId();
     const outRec=Object.assign({}, base, {id:(pr.out||old).id, dir:'out', acc:from, peer:to, fee});
     const inRec=Object.assign({}, base, {id:pr.in?pr.in.id:newRecId(), dir:'in', acc:to, peer:from, fee:0});
     state.records=state.records.filter(x=>String(x.id)!==String(old.id)&&!(x.type==='transfer'&&x.pairId===pairId));
@@ -3293,7 +3467,7 @@ $('#btnSaveTransfer').onclick=()=>{
     toast('转账已更新 ↔️');
   }else{
     const pairId='tp_'+Date.now()+'_'+Math.random().toString(36).slice(2,6);
-    const base={type:'transfer', pairId, cat1:'', cat2:'', amount:amt, date, note, tags:[], img:'', reimb:0};
+    const base={type:'transfer', pairId, cat1:'', cat2:'', amount:amt, date, note, tags:[], img:'', reimb:0, book:curBookId()};
     state.records.push(Object.assign({}, base, {id:newRecId(), dir:'out', acc:from, peer:to, fee}));
     state.records.push(Object.assign({}, base, {id:newRecId(), dir:'in', acc:to, peer:from, fee:0}));
     store.set('records',state.records);
@@ -3355,7 +3529,8 @@ function runRecurring(){
           id: Date.now()+added*17+n,
           type: rule.type, cat1: rule.cat1, cat2: rule.cat2||'',
           amount: +rule.amount||0, note: rule.note||rule.cat1, date: ds,
-          acc: rule.acc||(state.accounts[0]||{}).id||'', tags:['周期'], img:'', reimb:0, recur: rule.id
+          acc: rule.acc||(state.accounts[0]||{}).id||'', tags:['周期'], img:'', reimb:0, recur: rule.id,
+          book: rule.book||DEFAULT_BOOK_ID
         });
         rule.lastRun=ds;
         added++;
@@ -3375,7 +3550,7 @@ function renderRecur(){
     box.innerHTML='<div class="empty" style="padding:16px">还没有周期规则<br>房租、话费、视频会员、工资都可以交给它</div>';
     return;
   }
-  box.innerHTML=state.recurring.map(r=>{
+  box.innerHTML=state.recurring.filter(r=>(r.book||DEFAULT_BOOK_ID)===curBookId()).map(r=>{
     const acc=state.accounts.find(a=>a.id===r.acc);
     const nm=r.note||r.cat1||'周期账';
     return `<div class="list-row">
@@ -3448,7 +3623,7 @@ $('#btnAddRecur').onclick=()=>{
     amount:amt, note:$('#rcNote').value.trim(), acc:$('#rcAcc').value, freq:freq,
     day:Math.max(1,Math.min(31,+$('#rcDay').value||1)),
     month:+$('#rcMonth').value||1, weekday:+$('#rcWeek').value||0,
-    start:$('#rcStart').value||todayStr(), on:1, lastRun:''
+    start:$('#rcStart').value||todayStr(), on:1, lastRun:'', book:curBookId()
   };
   state.recurring.push(rule);
   store.set('recurring',state.recurring);
@@ -4082,6 +4257,7 @@ $('#favDetailMask').onclick=e=>{if(e.target.id==='favDetailMask')$('#favDetailMa
 
 /* ================= 我的 ================= */
 function renderMe(){
+  renderBookSwitch();
   const m=recsOfMonth(monthOf(new Date()));
   $('#meSub').textContent=`本月已记 ${m.length} 笔 · 支出 ${fmt(sumOf(m,'expense'))}`;
   const bud=budgetOf(monthOf(new Date()));
@@ -4263,11 +4439,12 @@ $('#btnSaveKey').onclick=()=>{
 /* ================= 导入导出 ================= */
 function exportBundle(){
   return {
-    version:8,
+    version:9,
     records:state.records, favs:state.favs, accounts:state.accounts,
     approvals:state.approvals,
     budgets:state.budgets, catBudgets:state.catBudgets, recurring:state.recurring,
     dues:state.dues, goals:state.goals, cats:state.cats,
+    books:state.books, curBook:state.curBook,
     personas:state.personas, sayPersonaId:state.sayPersonaId, judgePersonaId:state.judgePersonaId,
     meAvatar:state.meAvatar
   };
@@ -4311,6 +4488,10 @@ $('#importFile').onchange=e=>{
       if(d.catBudgets) state.catBudgets=d.catBudgets;
       if(d.recurring) state.recurring=d.recurring;
       if(d.cats&&d.cats.expense) state.cats=normCats(d.cats);
+      /* 多账本：新备份带 books/curBook；旧备份（≤v8）没有，把资料夹到默认账本 b1 并确保它存在 */
+      if(Array.isArray(d.books)&&d.books.length){ state.books=cleanBooks(d.books); }
+      else if(!state.books.some(b=>b.id===DEFAULT_BOOK_ID)){ state.books.unshift(Object.assign({},DEFAULT_BOOK)); }
+      state.curBook=(d.curBook&&state.books.some(b=>b.id===d.curBook))?d.curBook:(Array.isArray(d.books)&&d.books.length?state.books[0].id:DEFAULT_BOOK_ID);
       if(d.meAvatar){ state.meAvatar=normAvatar(d.meAvatar,'🐣'); store.setRaw('meavatar',state.meAvatar); }
       if(Array.isArray(d.personas)&&d.personas.length){
         state.personas=d.personas.filter(p=>p&&p.name).map(personaClean);
@@ -4326,11 +4507,13 @@ $('#importFile').onchange=e=>{
       store.set('accounts',state.accounts);store.set('budgets',state.budgets);
       store.set('catBudgets',state.catBudgets);store.set('recurring',state.recurring);
       store.set('dues',state.dues);store.set('goals',state.goals);store.set('cats',state.cats);
+      store.set('books',state.books); store.setRaw('curbook',state.curBook||DEFAULT_BOOK_ID);
       runRecurring();
       paintPersonas(); paintMeAvatar();
       renderHome(); renderList(); renderStat(); renderMe(); renderApprHist();
       if($('#pane-acc').classList.contains('on')) renderAcc();
       if($('#pane-acc-detail').classList.contains('on')) renderAccDetail();
+      renderBookSwitch();
       toast('导入成功 ✓');
     }catch(err){toast('导入失败，文件格式不对');}
   };
@@ -4488,7 +4671,8 @@ function csvPlanDaily(c, plan, opts, addMap){
   const hdr=c.header;
   const iType=csvCol(hdr,['类型']), iTime=csvCol(hdr,['记账时间','时间']), iAcc=csvCol(hdr,['交易账户','账户']),
         iAmt=csvCol(hdr,['交易金额','金额']), iC1=csvCol(hdr,['一级分类']), iC2=csvCol(hdr,['二级分类']),
-        iNote=csvCol(hdr,['备注']), iTags=csvCol(hdr,['交易标签','标签']), iRef=csvCol(hdr,['退款&报销','退款']);
+        iNote=csvCol(hdr,['备注']), iTags=csvCol(hdr,['交易标签','标签']), iRef=csvCol(hdr,['退款&报销','退款']),
+        iBook=csvCol(hdr,['交易账本','账本']);
   const trPool=[];
   c.rows.forEach(raw=>{
     const g=idx=>idx>=0?csvCell(raw[idx]):'';
@@ -4498,12 +4682,13 @@ function csvPlanDaily(c, plan, opts, addMap){
     const accName=g(iAcc)||'现金';
     const c1=g(iC1)||'其他', c2=g(iC2)||'其他';
     const note=g(iNote);
+    const bookName=iBook>=0?g(iBook):'';
     let tags=[];
     if(iTags>=0) tags=g(iTags).split(/[#\s,，]+/).filter(Boolean);
     const refAmt=iRef>=0?Math.abs(csvNum(g(iRef))):0;
-    if(c1==='转账'){ trPool.push({time:g(iTime), date:d, type, amount:abs, acc:accName, note}); return; }
+    if(c1==='转账'){ trPool.push({time:g(iTime), date:d, type, amount:abs, acc:accName, note, bookName}); return; }
     if(c1==='更新余额'||c1==='平账'){
-      plan.ads.push({date:d, accName, amount:(type==='支出'||amtRaw<0)?-abs:abs, note:note||c1, ref:''});
+      plan.ads.push({date:d, accName, amount:(type==='支出'||amtRaw<0)?-abs:abs, note:note||c1, ref:'', bookName});
       return;
     }
     if(type!=='支出'&&type!=='收入'){ plan.skip++; return; }
@@ -4511,9 +4696,9 @@ function csvPlanDaily(c, plan, opts, addMap){
       let out1=c1;
       if(c1==='吃喝'){ out1='餐饮'; addMap('吃喝','餐饮'); }
       else if(c1==='还款'||c1==='借出'||c1==='报销'){ out1='其他'; addMap(c1,'其他'); }
-      plan.exp.push({date:d, cat1:out1, cat2:c2, amount:abs, accName, note, tags, refund:refAmt, ref:''});
+      plan.exp.push({date:d, cat1:out1, cat2:c2, amount:abs, accName, note, tags, refund:refAmt, ref:'', bookName});
     }else{
-      plan.inc.push({date:d, cat1:c1, cat2:c2, amount:abs, accName, note, tags, refund:refAmt, ref:''});
+      plan.inc.push({date:d, cat1:c1, cat2:c2, amount:abs, accName, note, tags, refund:refAmt, ref:'', bookName});
     }
   });
   /* 转账池：同秒 + 同额 + 一收一支 = 一对；剩下单边支出按提现→转到备注里的银行 */
@@ -4531,15 +4716,15 @@ function csvPlanDaily(c, plan, opts, addMap){
       used[i]=used[hit]=true;
       const b=trPool[hit];
       const out=a.type==='支出'?a:b, inn=a.type==='支出'?b:a;
-      plan.trs.push({date:out.date, fromName:out.acc, toName:inn.acc, amount:out.amount, note:out.note||inn.note||'转账'});
+      plan.trs.push({date:out.date, fromName:out.acc, toName:inn.acc, amount:out.amount, note:out.note||inn.note||'转账', bookName:out.bookName||inn.bookName||''});
     }else{
       used[i]=true;
       if(a.type==='支出'){
         const toName=guessWithdrawTarget(a.note, c.accNames);
         plan.withdraw++;
-        plan.trs.push({date:a.date, fromName:a.acc, toName, amount:a.amount, note:a.note||'提现'});
+        plan.trs.push({date:a.date, fromName:a.acc, toName, amount:a.amount, note:a.note||'提现', bookName:a.bookName||''});
       }else{
-        plan.trs.push({date:a.date, fromName:guessWithdrawTarget(a.note, c.accNames), toName:a.acc, amount:a.amount, note:a.note||'转账'});
+        plan.trs.push({date:a.date, fromName:guessWithdrawTarget(a.note, c.accNames), toName:a.acc, amount:a.amount, note:a.note||'转账', bookName:a.bookName||''});
       }
     }
   }
@@ -4716,6 +4901,13 @@ function renderCsvPreview(){
   const neutralHtml=showNeutral
     ? `<label class="csv-ck"><input type="checkbox" id="csvNeutral" ${c.opts.includeNeutral?'checked':''}> 连「不计收支」的流水也看看（转账/提现/还款类，本版暂不导入，只单独计数）</label>` : '';
   const total=plan.exp.length+plan.inc.length+plan.trs.length+plan.ads.length;
+  /* 账本统计：CSV 里「交易账本」列有值的按账本归，没有的记到当前账本 */
+  const bstat={};
+  [...plan.exp,...plan.inc,...plan.ads,...plan.trs].forEach(it=>{
+    const nm=String(it.bookName||'').trim()||curBookName();
+    bstat[nm]=(bstat[nm]||0)+1;
+  });
+  const bookLine=`账本：${Object.keys(bstat).map(n=>esc(n)+' '+bstat[n]+' 笔').join(' · ')||esc(curBookName())}${c.src==='daily'?'':'（这类账单没有账本列，全部记到当前账本）'}`;
   /* 账户对齐清单：这次涉及的账户 + 已有账户；填了旧软件余额就把它写进「初始余额」 */
   const accRows=[], accSeen={};
   const addAccRow=raw=>{
@@ -4745,6 +4937,7 @@ function renderCsvPreview(){
         ${plan.skip?` · 跳过 ${plan.skip} 行`:''}${plan.neutral?` · 不计收支 ${plan.neutral} 行（默认不导）`:''}${plan.dup?` · <span style="color:var(--expense)">重复跳过 ${plan.dup} 条</span>`:''}
       </div>
       ${plan.mapPairs.length?`<div class="muted" style="margin-top:6px;font-size:11.5px;line-height:1.8">分类自动对照：${plan.mapPairs.map(p=>esc(p.f)+' → <b>'+esc(p.t)+'</b>').join('，')}（其余一级名原样保留，没有的自动新建；二级名全部原样保留）</div>`:''}
+      <div class="muted" style="margin-top:6px;font-size:11.5px;line-height:1.8">${bookLine}（没有的账本会自动新建）</div>
       <div class="muted" style="margin-top:6px;font-size:11.5px;line-height:1.8">账户按原名自动匹配，没有的自动新建（初始余额 0，可在下面直接填旧软件余额对齐）；更新余额/平账会变成不计收支的「余额调整」；「退款&amp;报销」会写进备注。</div>
     </div>
     ${tgtHtml}
@@ -4782,6 +4975,16 @@ function applyCsvImport(){
     if(!a){ a={id:'a'+Date.now()+'_'+state.accounts.length, name, init:0, icon:csvAccIcon(name)}; state.accounts.push(a); newAccs.push(name); }
     accMap[name]=a.id; return a.id;
   };
+  /* 2.5) 账本映射：CSV 里有「交易账本」列就按账本归；没有的记到当前账本；没有的账本自动新建 */
+  const bookMap={}, newBooks=[];
+  const bookIdOf=name=>{
+    name=String(name||'').trim();
+    if(!name) return curBookId();
+    if(bookMap[name]) return bookMap[name];
+    let b=state.books.find(x=>x.name===name);
+    if(!b){ b={id:'b'+Date.now()+'_'+(state.books.length+1), name, icon:'📒'}; state.books.push(b); newBooks.push(name); }
+    bookMap[name]=b.id; return b.id;
+  };
   /* 3) 分类：没有的一级/二级自动新建 */
   const newCats=[];
   const ensureCat=(type,c1,c2)=>{
@@ -4797,26 +5000,26 @@ function applyCsvImport(){
   plan.exp.forEach(it=>{
     const cp=ensureCat('expense',it.cat1,it.cat2);
     const note=csvFinalNote(it);
-    const rec={id:newRecId(), type:'expense', cat1:cp.cat1, cat2:cp.cat2, amount:it.amount, note, date:it.date, acc:accIdOf(it.accName), tags:it.tags||[], img:'', reimb:0};
+    const rec={id:newRecId(), type:'expense', cat1:cp.cat1, cat2:cp.cat2, amount:it.amount, note, date:it.date, acc:accIdOf(it.accName), tags:it.tags||[], img:'', reimb:0, book:bookIdOf(it.bookName)};
     if(it.ref) rec.ref=it.ref;
     state.records.push(rec);
   });
   plan.inc.forEach(it=>{
     const cp=ensureCat('income',it.cat1,it.cat2);
     const note=csvFinalNote(it);
-    const rec={id:newRecId(), type:'income', cat1:cp.cat1, cat2:cp.cat2, amount:it.amount, note, date:it.date, acc:accIdOf(it.accName), tags:it.tags||[], img:'', reimb:0};
+    const rec={id:newRecId(), type:'income', cat1:cp.cat1, cat2:cp.cat2, amount:it.amount, note, date:it.date, acc:accIdOf(it.accName), tags:it.tags||[], img:'', reimb:0, book:bookIdOf(it.bookName)};
     if(it.ref) rec.ref=it.ref;
     state.records.push(rec);
   });
   plan.ads.forEach(it=>{
-    state.records.push({id:newRecId(), type:'adjust', cat1:'余额调整', cat2:'', amount:it.amount, note:it.note||'余额调整', date:it.date, acc:accIdOf(it.accName), tags:[], img:'', reimb:0});
+    state.records.push({id:newRecId(), type:'adjust', cat1:'余额调整', cat2:'', amount:it.amount, note:it.note||'余额调整', date:it.date, acc:accIdOf(it.accName), tags:[], img:'', reimb:0, book:bookIdOf(it.bookName)});
   });
   const now=Date.now().toString(36); let tseq=0;
   plan.trs.forEach(t=>{
     const from=accIdOf(t.fromName), to=accIdOf(t.toName);
     if(!from||!to||from===to) return;
     const pairId='tp_imp_'+now+'_'+(++tseq);
-    const base={type:'transfer', pairId, cat1:'', cat2:'', amount:t.amount, date:t.date, note:t.note||'转账', tags:[], img:'', reimb:0};
+    const base={type:'transfer', pairId, cat1:'', cat2:'', amount:t.amount, date:t.date, note:t.note||'转账', tags:[], img:'', reimb:0, book:bookIdOf(t.bookName)};
     state.records.push(Object.assign({}, base, {id:newRecId(), dir:'out', acc:from, peer:to, fee:0}));
     state.records.push(Object.assign({}, base, {id:newRecId(), dir:'in', acc:to, peer:from, fee:0}));
   });
@@ -4837,11 +5040,13 @@ function applyCsvImport(){
   store.set('records',state.records);
   store.set('accounts',state.accounts);
   store.set('cats',state.cats);
+  store.set('books',state.books);
   csvImport=null;
   $('#csvMask').classList.remove('on');
   afterRecordsChanged();
   if($('#pane-acc').classList.contains('on')) renderAcc();
-  toast(`导入完成：支出 ${plan.exp.length} · 收入 ${plan.inc.length} · 转账 ${plan.trs.length} 笔 · 调整 ${plan.ads.length} 条${newAccs.length?` · 新账户 ${newAccs.length} 个`:''}${aligned?` · 已对齐 ${aligned} 个账户余额`:''}`);
+  renderBookSwitch();
+  toast(`导入完成：支出 ${plan.exp.length} · 收入 ${plan.inc.length} · 转账 ${plan.trs.length} 笔 · 调整 ${plan.ads.length} 条${newAccs.length?` · 新账户 ${newAccs.length} 个`:''}${newBooks.length?` · 新账本 ${newBooks.length} 个`:''}${aligned?` · 已对齐 ${aligned} 个账户余额`:''}`);
 }
 $('#btnImportCsv').onclick=()=>$('#csvFile').click();
 $('#csvClose').onclick=()=>{ csvImport=null; $('#csvMask').classList.remove('on'); };
